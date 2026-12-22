@@ -84,7 +84,7 @@ Open http://localhost:8080. A phone gets one window; everything else is the same
 hirsel build hosts/macos --release -o dist/good-fences && ./dist/good-fences
 ```
 
-This passes `hirsel check` but has not been built on a Mac yet. Hirsel UI's own apps do build there at this commit. If `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor` on Linux, copy the store over and add `--frozen --package-store DIR`. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
+`6f05002f661c` is known to work here, on macOS 27.3 in a virtual machine. The window opens and stays up, and Metal draws the same pictures as the reference renderer. Nobody has tried the pointer, the keyboard or the sounds on a Mac yet. If `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor . --output store` on Linux, copy `store` over and add `--frozen --package-store store`. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
 
 ## Check it
 
