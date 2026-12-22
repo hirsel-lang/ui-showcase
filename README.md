@@ -40,7 +40,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `e09c93aa9efb` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a `hirsel` compiler built from Hirsel's `main`. `7bc19403b45d` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
