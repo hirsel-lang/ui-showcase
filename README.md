@@ -34,7 +34,7 @@ hirsel build hosts/linux --release -o dist/good-fences && ./dist/good-fences
 ```sh
 hirsel sdk ts hosts/web --target wasm32-unknown-unknown -o dist/web/sdk
 hirsel assets export hosts/web --from ui_host_web --output dist/web/ui
-cp -r hosts/web/index.html assets/fonts dist/web/
+cp -r hosts/web/index.html hosts/web/icon.* assets/fonts dist/web/
 python3 -m http.server -d dist/web 8080
 ```
 
