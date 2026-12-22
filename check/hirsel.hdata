@@ -44,6 +44,16 @@ pkg_v1.Package(
             "good_fences",
             Path(package: "local/good_fences", major: 0, path: "../app", authority: []),
         ),
+        (
+            "ui_edit",
+            Published(
+                package: "hirsel.ai/ui_edit",
+                major: 0,
+                root: "sha256:7a7219cb70ba788a4e6ce90089a1d8239910e88da9f79d3485e35a8e2468ad20",
+                locator: Store,
+                authority: [],
+            ),
+        ),
     ],
     program: Some(Program(grants: Some([Stdout, Dir("out"), ReadOnlyDir("assets/fonts"), Clock]))),
     tests: Some(Tests(

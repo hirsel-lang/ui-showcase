@@ -99,11 +99,12 @@ fn keep(
     win: ui_host_linux.host.LinuxWindow,
     png: Bytes,
     words: String,
+    name: String,
 ) -> String waits {
-    match std.file.write(pictures, "good-fences.png", png) {
+    match std.file.write(pictures, name, png) {
         Ok(()) => {
             ui_host_linux.host.clipboard_set(win, words)
-            "Saved as pictures/good-fences.png. Your time is on the clipboard."
+            "Saved as pictures/\(name). What to say with it is on the clipboard."
         },
         Error(_) => "The folder “pictures” would not take it.",
     }
@@ -171,8 +172,8 @@ pub fn main(
                 Play(take wav) => {
                     pulse.play(mut speaker, wav)
                 },
-                Give(png: take png, words: take words) => {
-                    first.st.sent = keep(pictures, first.win, png, words)
+                Give(png: take png, words: take words, name: take name) => {
+                    first.st.sent = keep(pictures, first.win, png, words, name)
                 },
             }
         }

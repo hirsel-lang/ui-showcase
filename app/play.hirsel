@@ -2,6 +2,9 @@
 
 pub type Phase: key + codec = Office | Breaking | Roaming | Done | Closing
 
+// The pages of the window. Each goes wrong in its own way.
+pub type Tab: key + codec = General | Terms
+
 pub type Msg: codec =
     Keep
     | HourBy(bool)
@@ -20,6 +23,8 @@ pub type Msg: codec =
     | Sound
     | Send
     | Again
+    | Show(Tab)
+    | Terms(terms.Msg)
 
 // What is done to a window, in its own points. The window next door passes these on.
 pub type Hand: codec =
@@ -40,7 +45,7 @@ pub type Ask: codec =
     // A WAV file to play now.
     | Play(Bytes)
     // A picture to keep or to send, and what to say with it.
-    | Give(png: Bytes, words: String)
+    | Give(png: Bytes, words: String, name: String)
 
 // What the host can do.
 pub type Can {
@@ -100,17 +105,25 @@ pub type Mark: codec {
     t: f32,
 }
 
-// A picture on its way: what it is of, and as much of it as there is.
-pub type Sending {
+pub type Outing {
     look: Look,
     shepherd: String,
     took: f32,
     ran: f32,
+}
+
+pub type Sitter = Hill(Outing) | Paper(terms.Terms)
+
+// A picture on its way: what it is of, and as much of it as there is.
+pub type Sending {
+    of: Sitter,
     strips: u32,
     pixels: Bytes,
 }
 
 pub type State {
+    tab: Tab,
+    terms: terms.Terms,
     phase: Phase,
     // Seconds in this phase.
     t: f32,
@@ -200,6 +213,21 @@ pub const KEY_SEND: u64 = 90014
 
 pub const KEY_AGAIN: u64 = 90015
 
+pub const KEY_GENERAL: u64 = 90020
+
+pub const KEY_TERMS: u64 = 90021
+
+pub const KEY_DESK: u64 = 90022
+
+// What the two buttons under the terms do depends on how things stand.
+pub const KEY_ONE: u64 = 90023
+
+pub const KEY_TWO: u64 = 90024
+
+pub const KEY_AGREE: u64 = 90100
+
+pub const KEY_CLAUSE: u64 = 90200
+
 // `KEY_CARD + kind` is the critter itself.
 pub const KEY_CARD: u64 = 91000
 
@@ -217,6 +245,8 @@ pub fn state_new(w: f32, h: f32, take hill: land.Land, fonts: Fonts) -> State {
         list.push(mut peek, 0.0f32)
     }
     State(
+        tab: General,
+        terms: terms.terms_new(),
         phase: Office,
         t: 0.0f32,
         open: 0.0f32,
@@ -261,6 +291,13 @@ pub fn state_new(w: f32, h: f32, take hill: land.Land, fonts: Fonts) -> State {
 pub fn say(mut st: State, line: Line) noalloc {
     st.line = line
     st.line_t = 0.0f32
+}
+
+fn send(mut st: State, take of: Sitter, take word: String) {
+    if !option.is_some(st.sending) {
+        st.sending = Some(Sending(of: take of, strips: 0, pixels: list.new()))
+        st.sent = take word
+    }
 }
 
 fn enter(mut st: State, phase: Phase) noalloc {
@@ -470,28 +507,32 @@ pub fn update(mut st: State, msg: Msg) {
             }
         },
         Send => {
-            let idle = match st.sending {
-                Some(_) => false,
-                None => true,
-            }
-            if idle {
-                st
-                    .sending = Some(Sending(
-                    look: st.look,
-                    shepherd: string.from(st.shepherd),
-                    took: st.took,
-                    ran: st.field.dog.ran,
-                    strips: 0,
-                    pixels: list.new(),
-                ))
-                st.sent = "Everyone hold still…"
-            }
+            let of = Outing(
+                look: st.look,
+                shepherd: string.from(st.shepherd),
+                took: st.took,
+                ran: st.field.dog.ran,
+            )
+            send(mut st, Hill(take of), "Everyone hold still…")
         },
         Again => {
             if st.phase == Done {
                 enter(mut st, Closing)
                 list.push(mut st.asks, ShutNext)
             }
+        },
+        Show(tab) => {
+            if st.phase == Office {
+                st.tab = tab
+            }
+        },
+        Terms(Copy) => {
+            let sheet = clone(st.terms)
+            send(mut st, Paper(take sheet), "Making a copy…")
+        },
+        Terms(m) => {
+            st.sent = ""
+            terms.update(mut st.terms, m)
         },
     }
 }
@@ -544,6 +585,9 @@ pub fn on_signal(
     mut st: State,
     take sig: ui_core.root.RenderRootSignal[Msg],
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
+    if st.tab == Terms {
+        return on_terms(mut st, take sig)
+    }
     let hand: Hand = match take sig {
         SigAction(m) => Did(m),
         SigTextChanged(key, value: take value, ..) => {
@@ -579,6 +623,43 @@ pub fn on_signal(
         list.push(mut st.asks, Tell(take hand))
     } else {
         act(mut st, take hand, false)
+    }
+    None
+}
+
+fn on_terms(
+    mut st: State,
+    take sig: ui_core.root.RenderRootSignal[Msg],
+) -> Option[ui_core.root.RenderRootSignal[Msg]] {
+    match take sig {
+        SigAction(m) => {
+            update(mut st, m)
+        },
+        SigPointerDrag(d) => {
+            if d.key == terms.KEY_DOC {
+                let first = num.lt(float.abs(d.dx) + float.abs(d.dy), 0.0001f32)
+                let extend = (d.mods & ui_core.root.MOD_SHIFT) != 0
+                list.push(mut st.terms.inbox, Press(x: d.x, y: d.y, extend: extend, first: first))
+            } else if d.key == KEY_DESK {
+                terms.wheel(mut st.terms, d.dy)
+            }
+        },
+        SigPointerDragEnd(..) => {},
+        SigWheel(turn) => {
+            terms.wheel(mut st.terms, turn.dy)
+        },
+        SigPaste(take s) => {
+            list.push(mut st.terms.inbox, Paste(take s))
+        },
+        SigKey(codepoint, key_code, mods) => {
+            if !st.terms.focused {
+                return Some(SigKey(codepoint: codepoint, key_code: key_code, mods: mods))
+            }
+            list.push(mut st.terms.inbox, Key(codepoint: codepoint, code: key_code, mods: mods))
+        },
+        take other => {
+            return Some(take other)
+        },
     }
     None
 }
@@ -866,6 +947,10 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         return true
     }
     st.left_over += gone
+    if st.tab == Terms {
+        return in_terms(mut st, mut rr)
+    }
+    terms.leave(mut st.terms, mut rr)
     let mut any = false
     while !num.lt(st.left_over, flock.STEP) {
         st.left_over -= flock.STEP
@@ -876,6 +961,34 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         any = wants_peek(st, rr.mouse_inside)
     }
     any || sliding || st.phase != Office || st.dials.open
+}
+
+fn in_terms(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
+    let mut ticks = 0u64
+    while !num.lt(st.left_over, flock.STEP) {
+        st.left_over -= flock.STEP
+        ticks += 1
+    }
+    let ground = palette.at(st.look.hour, st.look.dye).sky_top
+    let any = terms.advance(mut st.terms, mut rr, st.fonts.regular, ground, ticks, flock.STEP)
+    let heard_now = replace(mut st.terms.heard, list.new())
+    if heard(st) {
+        for h in heard_now {
+            play(
+                mut st,
+                match h {
+                    Scratch => sound.scratch(),
+                    Munch(seed) => sound.munch(seed),
+                    Thud => sound.thud(),
+                    Patter(pan) => sound.patter(pan),
+                },
+            )
+        }
+    }
+    if !any {
+        st.left_over = 0.0f32
+    }
+    any || st.dials.open
 }
 
 pub const WOOL_W: f32 = 168.0
@@ -1084,7 +1197,7 @@ fn fade(mut marks: List[Mark], since: f32) {
 }
 
 // Everyone lined up for a picture `w` by `h`.
-pub fn portrait(st: State, of: Sending, w: f32, h: f32) -> State {
+pub fn portrait(st: State, of: Outing, w: f32, h: f32) -> State {
     let mut p = state_new(w, h, clone(st.land), st.fonts)
     become_next(mut p)
     p.look = of.look

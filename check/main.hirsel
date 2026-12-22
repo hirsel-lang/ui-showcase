@@ -1,6 +1,7 @@
 // Plays a whole round with no window and writes what it looked like under `out/`.
 //
 // `fence_check [tall] [N...]`: a phone's shape instead of a desk's, and only pictures N.
+// `fence_check terms [tall]`: the agreement, amended step by step.
 // `fence_check next`: two windows. `fence_check sounds`: every sound, as WAV files.
 
 pub type ShotError = CannotWrite | CannotRead
@@ -59,7 +60,29 @@ fn sounds(out: Stdout, out_dir: Dir, clock: Clock) -> Result[(), ShotError] wait
     keep(out_dir, "woof.wav", good_fences.sound.woof(0.5f32))?
     keep(out_dir, "scratch.wav", good_fences.sound.scratch())?
     keep(out_dir, "munch.wav", good_fences.sound.munch(3))?
+    keep(out_dir, "thud.wav", good_fences.sound.thud())?
+    keep(out_dir, "patter.wav", good_fences.sound.patter(0.5f32))?
     say(out, "us a bleat: \((t1 - t0) / 8000), the chord: \((t2 - t1) / 1000)")
+    Ok(())
+}
+
+// Writes the picture the app gave to be sent.
+fn given(
+    mut p: drive.Player,
+    out: Stdout,
+    out_dir: Dir,
+    name: String,
+) -> Result[(), ShotError] waits {
+    let asks = replace(mut p.st.asks, list.new())
+    for take ask in take asks {
+        match take ask {
+            Give(png: take png, words: take words, ..) => {
+                say(out, take words)
+                keep(out_dir, name, png)?
+            },
+            _ => {},
+        }
+    }
     Ok(())
 }
 
@@ -100,6 +123,67 @@ fn two(out: Stdout, out_dir: Dir, fonts_root: Dir) -> Result[(), ShotError] wait
     Ok(())
 }
 
+fn agreement(
+    out: Stdout,
+    out_dir: Dir,
+    fonts_root: Dir,
+    clock: Clock,
+    small: bool,
+) -> Result[(), ShotError] waits {
+    let (w, h, tag) = if small {
+        (390.0f32, 844.0f32, "terms-tall")
+    } else {
+        (good_fences.app.W, good_fences.app.H, "terms")
+    }
+    let mut p = drive.player_new(w, h, 1.5f32, drive.faces(fonts_root))
+    drive.frames(mut p, 3)
+    shot(mut p, out_dir, "\(tag)-0-general.png", true)?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_TERMS)
+    drive.frames(mut p, 6)
+    shot(mut p, out_dir, "\(tag)-1-read.png", true)?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_ONE)
+    drive.frames(mut p, 14)
+    shot(mut p, out_dir, "\(tag)-2-slack.png", true)?
+    drive.frames(mut p, 100)
+    let _ = drive.strike(mut p, 5)
+    drive.frames(mut p, 60)
+    shot(mut p, out_dir, "\(tag)-3-falling.png", true)?
+    drive.frames(mut p, 200)
+    shot(mut p, out_dir, "\(tag)-4-heap.png", true)?
+    let t0 = host.mono_ns(clock)
+    drive.frames(mut p, 60)
+    say(out, "us a frame of a heap: \((host.mono_ns(clock) - t0) / 60000)")
+    let _ = drive.click_key(mut p, good_fences.play.KEY_TWO)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_TWO)
+    drive.frames(mut p, 56)
+    drive.amend(mut p, "one Agree button", "14 Agree buttons")
+    drive.amend(mut p, "black", "blue")
+    drive.amend(mut p, "white", "pink")
+    let _ = drive.strike(mut p, 6)
+    let _ = drive.strike(mut p, 8)
+    drive.frames(mut p, 60)
+    shot(mut p, out_dir, "\(tag)-5-amended.png", true)?
+    let _ = drive.strike(mut p, 9)
+    drive.point(mut p, 5.0f32, 5.0f32)
+    drive.frames(mut p, 420)
+    shot(mut p, out_dir, "\(tag)-6-sheep.png", true)?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_AGREE)
+    drive.frames(mut p, 30)
+    shot(mut p, out_dir, "\(tag)-7-agreed.png", true)?
+    let t1 = host.mono_ns(clock)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_ONE)
+    drive.frames(mut p, 40)
+    say(out, "ms for the copy: \((host.mono_ns(clock) - t1) / 1000000)")
+    given(mut p, out, out_dir, "\(tag)-9-copy.png")?
+    // Any change takes the stamp off again.
+    let _ = drive.strike(mut p, 5)
+    drive.point(mut p, 5.0f32, 5.0f32)
+    drive.frames(mut p, 1500)
+    shot(mut p, out_dir, "\(tag)-8-eaten.png", true)?
+    say(out, string.from(p.st.terms.ed.text))
+    Ok(())
+}
+
 pub fn main(
     out: Stdout,
     argv: Args,
@@ -108,6 +192,7 @@ pub fn main(
     clock: Clock,
 ) -> Result[(), ShotError] waits {
     let mut small = false
+    let mut terms = false
     let mut only: List[String] = list.new()
     for i in 0 .. args.len(argv) {
         match args.get(argv, i) {
@@ -120,12 +205,17 @@ pub fn main(
                 }
                 if word == "tall" {
                     small = true
+                } else if word == "terms" {
+                    terms = true
                 } else {
                     list.push(mut only, string.from(word))
                 }
             },
             None => {},
         }
+    }
+    if terms {
+        return agreement(out, out_dir, fonts_root, clock, small)
     }
     let (w, h, scale) = if small {
         (390.0f32, 844.0f32, 2.0f32)
@@ -182,20 +272,6 @@ pub fn main(
     let _ = drive.click_key(mut p, good_fences.play.KEY_SEND)
     drive.frames(mut p, 40)
     say(out, "ms for the picture to send: \((host.mono_ns(clock) - t4) / 1000000)")
-    let asks = replace(mut p.st.asks, list.new())
-    for take ask in take asks {
-        match take ask {
-            Give(png: take png, words: take words) => {
-                say(out, take words)
-                match std.file.write(out_dir, "\(tag)9-card.png", png) {
-                    Ok(()) => {},
-                    Error(_) => {
-                        return Error(CannotWrite)
-                    },
-                }
-            },
-            _ => {},
-        }
-    }
+    given(mut p, out, out_dir, "\(tag)9-card.png")?
     Ok(())
 }

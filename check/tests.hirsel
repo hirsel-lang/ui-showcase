@@ -90,3 +90,100 @@ fn a_stray_comes_home_with_its_value(fonts: Dir) waits {
     drive.frames(mut p, 30)
     assert(sky(mut p) < 60)
 }
+
+// ---- the terms ----------------------------------------------------------------
+
+// What a sentence that is all there is to a contract makes of the window.
+@test
+fn sentences_mean_what_they_say() {
+    let read = fn(text: String) -> good_fences.rules.Rules {
+        good_fences.rules.read(text, list.new())
+    }
+    for (
+        text,
+        buttons,
+        sheep,
+    ) in [
+        ("There are a dozen Agree buttons.", 12u32, 1u32),
+        ("There are no buttons.", 0u32, 1u32),
+        ("There isn't a button.", 0u32, 1u32),
+        ("Five hundred Agree buttons", good_fences.rules.BUTTONS_MAX, 1u32),
+        ("No sheep may enter.", 0u32, 0u32),
+        ("Up to 7 sheep may enter. There is one button.", 1u32, 7u32),
+    ] {
+        let r = read(text)
+        if r.buttons != buttons || r.sheep != sheep {
+            fail("\"\(text)\" gives \(r.buttons) buttons and \(r.sheep) sheep")
+        }
+    }
+    for (
+        text,
+        wide,
+    ) in [
+        ("This window is 1,200 points wide.", 1200.0f32),
+        ("Four hundred and twenty wide", 420.0f32),
+        ("The width is 612.5 points.", 612.5f32),
+    ] {
+        assert(float.eq(option.unwrap_or(read(text).width, 0.0f32), wide))
+    }
+    assert(read("The window is not round. It is rectangular.").shape == Square)
+    assert(read("The window is round.").shape == Round)
+    assert(read("The window is not rectangular.").shape == Slack)
+    assert(read("Strike out any clause and it no longer applies.").strikes)
+    assert(!read("You may not strike anything out.").strikes)
+}
+
+fn blank(mut p: drive.Player, x: f32, y: f32) -> bool {
+    let fb = drive.picture(mut p)
+    let row: u64 = int.widen(good_fences.num.whole(y))
+    let col: u64 = int.widen(good_fences.num.whole(x))
+    let at = (row * int.widen(fb.width) + col) * 4
+    // The corner of the window is bare desk.
+    fb.pixels[at] == fb.pixels[0] && fb.pixels[at + 1] == fb.pixels[1]
+}
+
+// The window sags when the clause against it is struck out and is straight again after Undo;
+// every number that is pressed strikes its clause; one Undo brings back all a sheep ate.
+@test
+fn a_struck_clause_lets_go(fonts: Dir) waits {
+    let mut p = drive.player_new(good_fences.app.W, good_fences.app.H, 1.0f32, drive.faces(fonts))
+    drive.frames(mut p, 3)
+    assert(drive.click_key(mut p, good_fences.play.KEY_TERMS))
+    drive.frames(mut p, 30)
+    let t = good_fences.terms.at_rest(p.st.terms)
+    // The middle of the title bar, which is above the paper once it sags.
+    let (x, y) = (t.x + t.w * 0.5f32, t.y + 20.0f32)
+    assert(!blank(mut p, x, y))
+    assert(drive.click_key(mut p, good_fences.play.KEY_ONE))
+    drive.frames(mut p, 200)
+    assert(blank(mut p, x, y))
+    assert(drive.click_key(mut p, good_fences.play.KEY_TWO))
+    drive.frames(mut p, 200)
+    assert(!blank(mut p, x, y))
+
+    for n in 6u64 .. 10 {
+        assert(drive.strike(mut p, n))
+        let raw = string.as_bytes(p.st.terms.ed.text)
+        let mut line = 1u64
+        for i in 0 .. list.len(raw) {
+            if raw[i] == b'\n' {
+                line += 1
+            } else if line == n {
+                let mut gone = false
+                for s in good_fences.terms.struck(p.st.terms.ed) {
+                    gone = gone || (s.from <= i && i < s.to)
+                }
+                assert(gone)
+            }
+        }
+    }
+    drive.point(mut p, 5.0f32, 5.0f32)
+    let mut left = 6000u64
+    while !string.is_empty(p.st.terms.ed.text) && left > 0 {
+        drive.frame(mut p)
+        left -= 1
+    }
+    assert(string.is_empty(p.st.terms.ed.text))
+    assert(drive.click_key(mut p, good_fences.play.KEY_ONE))
+    assert(p.st.terms.ed.text == good_fences.terms.COPY)
+}

@@ -1,4 +1,4 @@
-// The picture to send when they are all home. Drawing it takes the processor a few seconds, so
+// The picture to send. Drawing it takes the processor a few seconds, so
 // it is done in strips, one a turn.
 
 // In points. Each is a pixel and a quarter, so the file is 1200 by 630.
@@ -14,18 +14,36 @@ const HIGH: u32 = 630
 
 const STRIP: u32 = 18
 
+// How much larger than a card the sheet must be for the signed copy to fit on it.
+fn sheet(t: terms.Terms) -> f32 noalloc {
+    let wide = (t.w + 80.0f32) / W
+    let high = (t.h + num.hi(t.droop, 0.0f32)) / (H - scene.RIBBON)
+    num.hi(num.hi(wide, high), 0.8f32)
+}
+
 // Draws one more strip. The whole file once there are no more to draw.
 pub fn draw(
     st: play.State,
     mut of: play.Sending,
     fonts: ui_text.text.FontRegistry,
 ) -> Option[Bytes] {
-    let posed = play.portrait(st, of, W, H)
-    let high = num.of_u32(STRIP) / SCALE
-    let mut rr: ui_core.root.RenderRoot[play.Msg] = ui_core.root.root_new(W, high, SCALE)
+    let k = match of.of {
+        Hill(_) => 1.0f32,
+        Paper(t) => sheet(t),
+    }
+    let (w, h, scale) = (W * k, H * k, SCALE / k)
+    let high = num.of_u32(STRIP) / scale
+    let mut rr: ui_core.root.RenderRoot[play.Msg] = ui_core.root.root_new(w, high, scale)
     rr.fonts = clone(fonts)
+    let (card, ground) = match of.of {
+        Hill(o) => {
+            let posed = play.portrait(st, o, W, H)
+            (scene.card(posed, mut rr.tree.regions), scene.backdrop(posed))
+        },
+        Paper(t) => (scene.signed(st, t, w, h, k, mut rr.fonts), scene.backdrop(st)),
+    }
     let v = ui_core.vnode.box_v(
-        [W(W), H(high), Clip],
+        [W(w), H(high), Clip],
         [
             ui_core.vnode.overlay(
                 0,
@@ -36,7 +54,7 @@ pub fn draw(
                     -high * num.of_u32(of.strips),
                 ),
                 [],
-                scene.card(posed, mut rr.tree.regions),
+                take card,
             ),
         ],
     )
@@ -48,8 +66,8 @@ pub fn draw(
         rr.images,
         WIDE,
         STRIP,
-        SCALE,
-        scene.backdrop(posed),
+        scale,
+        ground,
     )
     list.append(mut of.pixels, drawn.pixels)
     of.strips += 1

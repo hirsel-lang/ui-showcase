@@ -1,0 +1,138 @@
+// The pieces the pictures are put together from.
+
+pub fn tint(c: ui_core.geom.Color, a: f32) -> ui_core.geom.Color noalloc {
+    ui_core.geom.color_scale_alpha(c, a)
+}
+
+pub fn none() -> List[ui_core.vnode.Element[play.Msg]] {
+    list.new()
+}
+
+// A box at a place, taking no input.
+pub fn at(x: f32, y: f32, ops: List[ui_core.style.StyleOp]) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+        [NoPointer, SemHidden],
+        ui_core.vnode.box_v(ops, none()),
+    )
+}
+
+// Something to press, whose key is `key`. The box round it is known by that too: one without a
+// key is taken for another when its neighbours come and go, and forgets that it is pressed.
+pub fn holding(
+    key: u64,
+    x: f32,
+    y: f32,
+    take child: ui_core.vnode.Element[play.Msg],
+) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        key + 0x100000000,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+        [],
+        take child,
+    )
+}
+
+// The same, hung by its top right corner.
+pub fn at_right(
+    key: u64,
+    x: f32,
+    y: f32,
+    take child: ui_core.vnode.Element[play.Msg],
+) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        key + 0x100000000,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopRight, x, y),
+        [],
+        take child,
+    )
+}
+
+// A drawing whose unit square is `size` wide, its left edge at `x` and its ground at `y`.
+pub fn draw(
+    id: u32,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: ui_core.geom.Color,
+) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y - size),
+        [NoPointer, SemHidden],
+        ui_core.vnode.icon(id, size, color),
+    )
+}
+
+pub fn words(
+    x: f32,
+    y: f32,
+    take text: String,
+    ops: List[ui_core.style.StyleOp],
+) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+        [NoPointer],
+        ui_core.vnode.text_v(take text, ops),
+    )
+}
+
+pub fn centred(
+    x: f32,
+    y: f32,
+    take text: String,
+    ops: List[ui_core.style.StyleOp],
+) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorCenter, x, y),
+        [NoPointer],
+        ui_core.vnode.text_v(take text, ops),
+    )
+}
+
+pub fn board(
+    fonts: play.Fonts,
+    pal: palette.Palette,
+    key: u64,
+    take text: String,
+    main: bool,
+    msg: play.Msg,
+) -> ui_core.vnode.Element[play.Msg] {
+    let (paper, ink) = if main {
+        (pal.dye, pal.card)
+    } else {
+        (pal.card, pal.ink)
+    }
+    // The library's own `button` wraps its label at the label's own width.
+    ui_core.vnode.pressable(
+        key,
+        [
+            H(34.0),
+            PadXY(x: 15.0, y: 0.0),
+            Radius(3.0),
+            Bg(paper),
+            Border(
+                width: 1.0,
+                color: if main {
+                    pal.dye
+                } else {
+                    pal.ink
+                },
+            ),
+            AlignItems(AlignCenter),
+            JustifyContent(JustifyCenter),
+        ],
+        [Bg(palette.mix(paper, ink, 0.12f32))],
+        [],
+        Some(msg),
+        [
+            ui_core.vnode.text_v(
+                take text,
+                [FontSize(14.0), FontId(fonts.semi), TextColor(ink), NoWrap],
+            ),
+        ],
+    )
+}

@@ -1,0 +1,838 @@
+// The picture of the terms: paper that may sag, and what lies on it.
+
+type Node = ui_core.vnode.Element[play.Msg]
+
+// A filled part of the paper, from the paper's own top left corner.
+fn fill(
+    mut kids: List[Node],
+    t: terms.Terms,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: ui_core.geom.Color,
+) {
+    if !terms.sags(t) {
+        list.push(mut kids, parts.at(t.x + x, t.y + y, [W(w), H(h), Bg(color)]))
+        return
+    }
+    // Narrow strips, each hung a little lower than the last, and each a little over the next
+    // so that no seam shows.
+    let mut at = 0.0f32
+    while num.lt(at + 0.5f32, w) {
+        // As wide as they can be before the steps show.
+        let steep = num.hi(float.abs(terms.tilt(t, x + at)), 0.01f32)
+        let step = num.clamp(0.8f32 / steep, 1.5f32, 12.0f32)
+        let wide = num.lo(step, w - at - 0.5f32)
+        let down = terms.sag(t, x + at + wide * 0.5f32)
+        list.push(
+            mut kids,
+            parts.at(t.x + x + at, t.y + y + down, [W(wide + 0.5f32), H(h), Bg(color)]),
+        )
+        at += step
+    }
+}
+
+// A line across the paper from `x0` to `x1`. Its pieces meet on whole pixels, where a box is
+// put anyway, or it would have kinks. They overlap a little, so give it a solid colour.
+fn rule(
+    mut kids: List[Node],
+    t: terms.Terms,
+    x0: f32,
+    x1: f32,
+    y: f32,
+    thick: f32,
+    color: ui_core.geom.Color,
+) {
+    let n = if terms.sags(t) {
+        1 + num.whole((x1 - x0) / 14.0f32)
+    } else {
+        1u32
+    }
+    for i in 0 .. n {
+        let a = float.floor(t.x + num.lerp(x0, x1, num.of_u32(i) / num.of_u32(n))) - t.x
+        let b = float.floor(t.x + num.lerp(x0, x1, num.of_u32(i + 1) / num.of_u32(n))) - t.x
+        stroke(
+            mut kids,
+            (t.x + a, t.y + y + terms.sag(t, a)),
+            (t.x + b, t.y + y + terms.sag(t, b)),
+            thick,
+            color,
+        )
+    }
+}
+
+fn stroke(
+    mut kids: List[Node],
+    a: (f32, f32),
+    b: (f32, f32),
+    thick: f32,
+    color: ui_core.geom.Color,
+) {
+    let (p, q) = if num.lt(b.0, a.0) {
+        (b, a)
+    } else {
+        (a, b)
+    }
+    let top = float.floor(num.lo(p.1, q.1))
+    list.push(
+        mut kids,
+        parts.at(
+            p.0,
+            top,
+            [
+                W(num.hi(q.0 - p.0, 0.01f32)),
+                H(num.hi(num.hi(p.1, q.1) - top, 0.01f32)),
+                Stroke(y0: p.1 - top, y1: q.1 - top, width: thick, color: color),
+            ],
+        ),
+    )
+}
+
+// Ink for what is not part of the agreement, on whatever paper it calls for.
+fn fore(t: terms.Terms) -> ui_core.geom.Color noalloc {
+    let c = t.paper
+    if num.lt(c.r * 0.3f32 + c.g * 0.59f32 + c.b * 0.11f32, 0.45f32) {
+        ui_core.geom.hex(0xF3F1E7)
+    } else {
+        ui_core.geom.hex(0x192522)
+    }
+}
+
+const PEN: u32 = 0xD74A31
+
+fn wide_of(mut reg: ui_text.text.FontRegistry, text: String, font: u32, size: f32) -> f32 {
+    ui_text.text.layout_text(mut reg, text, font, size, 0, None).width
+}
+
+// Words along the paper, bent as it is. `x` and the baseline `y` are from its top left corner.
+fn script(
+    mut kids: List[Node],
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    text: String,
+    font: u32,
+    size: f32,
+    x: f32,
+    y: f32,
+    color: ui_core.geom.Color,
+) {
+    let lay = ui_text.text.layout_text(mut reg, text, font, size, 0, None)
+    for g in lay.glyphs {
+        let mid = x + g.x + g.advance * 0.5f32
+        let id = bend.glyph(mut reg, g.font_id, g.glyph_id, g.advance / size, terms.tilt(t, mid))
+        list.push(mut kids, parts.draw(id, t.x + x + g.x, t.y + y + terms.sag(t, mid), size, color))
+    }
+}
+
+// The same, with the words there to be read out.
+fn line(
+    mut kids: List[Node],
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    text: String,
+    font: u32,
+    size: f32,
+    x: f32,
+    y: f32,
+    color: ui_core.geom.Color,
+) {
+    let level = !terms.sags(t)
+    if !level {
+        script(mut kids, t, mut reg, text, font, size, x, y, color)
+    }
+    list.push(
+        mut kids,
+        parts.words(
+            t.x + x,
+            t.y + y - size,
+            string.from(text),
+            [
+                FontSize(size),
+                LineHeight(size * 1.2f32),
+                FontId(font),
+                TextColor(
+                    if level {
+                        color
+                    } else {
+                        parts.tint(color, 0.0f32)
+                    },
+                ),
+                NoWrap,
+            ],
+        ),
+    )
+}
+
+// A part of the paper to press, where the sag has taken it. True with the pointer on it.
+fn press(
+    mut kids: List[Node],
+    t: terms.Terms,
+    key: u64,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    name: String,
+    ops: List[ui_core.style.StyleOp],
+    msg: play.Msg,
+) -> bool {
+    let (a, b) = (terms.sag(t, x), terms.sag(t, x + w))
+    let top = t.y + y + num.lo(a, b)
+    let high = h + float.abs(a - b)
+    let mut all: List[ui_core.style.StyleOp] = [W(w), H(high), Radius(3.0)]
+    list.append(mut all, ops)
+    list.push(
+        mut kids,
+        parts.holding(
+            key,
+            t.x + x,
+            top,
+            ui_core.vnode.named(
+                ui_core.vnode.pressable(key, all, [], [], Some(msg), list.new()),
+                string.from(name),
+            ),
+        ),
+    )
+    num.gt(t.mouse_x, t.x + x)
+        && num.lt(t.mouse_x, t.x + x + w)
+        && num.gt(t.mouse_y, top)
+        && num.lt(t.mouse_y, top + high)
+}
+
+fn paper(mut kids: List[Node], t: terms.Terms, ink: ui_core.geom.Color) {
+    let foot = t.h - t.foot
+    let shade = palette.mix(t.paper, ink, 0.07f32)
+    let edge = palette.mix(t.paper, ink, 0.42f32)
+    let lift = num.unit(1.0f32 - float.abs(t.droop) / 24.0f32)
+    if !terms.sags(t) {
+        list.push(
+            mut kids,
+            parts.at(
+                t.x,
+                t.y,
+                [
+                    W(t.w),
+                    H(t.h),
+                    Bg(t.paper),
+                    Border(width: 1.0, color: edge),
+                    Radius(num.lo(t.round, num.lo(t.w, t.h) * 0.5f32)),
+                    Shadow(
+                        blur: 26.0,
+                        dy: 10.0,
+                        color: ui_core.geom.rgba(0.05, 0.1, 0.08, 0.16f32 * lift),
+                    ),
+                ],
+            ),
+        )
+        if !num.gt(t.round, 6.0f32) {
+            fill(mut kids, t, 1.0f32, foot, t.w - 2.0f32, t.foot - 1.0f32, shade)
+        }
+        return
+    }
+    fill(mut kids, t, 0.0f32, 0.0f32, t.w, foot, t.paper)
+    fill(mut kids, t, 0.0f32, foot, t.w, t.foot, shade)
+    for y in [0.5f32, t.h - 0.5f32] {
+        rule(mut kids, t, 0.5f32, t.w - 0.5f32, y, 1.3f32, edge)
+    }
+    for x in [0.0f32, t.w - 1.0f32] {
+        list.push(mut kids, parts.at(t.x + x, t.y, [W(1.0), H(t.h), Bg(edge)]))
+    }
+}
+
+// The lines of the layout at the place the paper has them.
+fn line_top(t: terms.Terms, line: u64) -> f32 noalloc {
+    if line >= list.len(t.lay.lines) {
+        return terms.TITLE + 16.0f32
+    }
+    terms.TITLE + t.lift[line] + num.of_u64(line) * t.lay.lines[line].height
+}
+
+fn chosen(mut kids: List[Node], t: terms.Terms, color: ui_core.geom.Color) {
+    let (a, b) = ui_edit.edit.selection(t.ed)
+    if a >= b {
+        return
+    }
+    let mut out: List[ui_text.text.SelectionRect] = list.new()
+    ui_text.text.selection_rects(t.lay, a, b, mut out)
+    for r in out {
+        let line: u64 = int.widen(num.whole(r.y / num.hi(r.h, 1.0f32)))
+        fill(mut kids, t, terms.margin(t.laid_w) + r.x, line_top(t, line), r.w, r.h, color)
+    }
+}
+
+fn numbers(
+    mut kids: List[Node],
+    st: play.State,
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    ink: ui_core.geom.Color,
+) {
+    let wide = terms.margin(t.laid_w) - 12.0f32
+    let here = terms.current(t)
+    let spans = terms.struck(t.ed)
+    let mut clause = 0u64
+    for i in 0 .. list.len(t.lay.lines) {
+        let ln = t.lay.lines[i]
+        if i > 0 && t.lay.lines[i - 1].soft {
+            continue
+        }
+        let n = clause
+        clause += 1
+        if !terms.has_words(t, n) {
+            continue
+        }
+        let mut gone = false
+        for s in spans {
+            gone = gone || (s.from <= ln.byte_start && ln.byte_start < s.to)
+        }
+        let high = num.clamp(ln.height, 22.0f32, 40.0f32)
+        let y = line_top(t, i) + (ln.height - high) * 0.5f32
+        let font = if n == here {
+            st.fonts.semi
+        } else {
+            st.fonts.regular
+        }
+        let color = if gone {
+            ui_core.geom.hex(PEN)
+        } else if n == here {
+            ink
+        } else {
+            parts.tint(ink, 0.6f32)
+        }
+        let on = press(
+            mut kids,
+            t,
+            play.KEY_CLAUSE + n,
+            4.0f32,
+            y,
+            wide,
+            high, "Strike out clause \(n + 1)",
+            [SemPressed(gone)],
+            Terms(Clause(n)),
+        )
+        if on {
+            fill(mut kids, t, 4.0f32, y, wide, high, palette.mix(t.paper, ink, 0.1f32))
+        }
+        let text = "§\(n + 1)"
+        let x = 4.0f32 + (wide - wide_of(mut reg, text, font, 12.0f32)) * 0.5f32
+        script(mut kids, t, mut reg, text, font, 12.0f32, x, y + high * 0.5f32 + 4.3f32, color)
+    }
+}
+
+fn letters(mut kids: List[Node], t: terms.Terms, mut reg: ui_text.text.FontRegistry) {
+    for l in t.letters {
+        if !l.drawn {
+            continue
+        }
+        let size = t.laid_size * l.big
+        let id = bend.glyph(
+            mut reg,
+            l.font,
+            l.glyph,
+            l.wide / num.hi(t.laid_size, 1.0f32),
+            terms.turn_of(t, l),
+        )
+        let mid = l.x + l.wide * 0.5f32
+        list.push(
+            mut kids,
+            parts.draw(
+                id,
+                t.x + mid - l.wide * 0.5f32 * l.big,
+                t.y + terms.TITLE + l.y + terms.sag(t, mid) - l.hop,
+                size,
+                if l.struck && t.rules.strikes && !num.gt(l.pen, 0.0f32) {
+                    parts.tint(t.ink, 0.62f32)
+                } else {
+                    t.ink
+                },
+            ),
+        )
+    }
+}
+
+// The pen's lines stay on the paper, whatever became of the letters.
+fn strikes(mut kids: List[Node], t: terms.Terms) {
+    let color = parts.tint(
+        ui_core.geom.hex(PEN),
+        if t.rules.strikes {
+            0.95f32
+        } else {
+            0.3f32
+        },
+    )
+    let up = t.laid_size * 0.27f32
+    let n = list.len(t.letters)
+    let mut i = 0u64
+    while i < n {
+        let l = t.letters[i]
+        if !l.struck || num.gt(l.pen, 0.0f32) {
+            i += 1
+            continue
+        }
+        let mut last = l
+        while i < n
+            && t.letters[i].struck
+            && !num.gt(t.letters[i].pen, 0.0f32)
+            && t.letters[i].line == l.line {
+            last = t.letters[i]
+            i += 1
+        }
+        let y = terms.TITLE + l.home_y - up
+        rule(
+            mut kids,
+            t,
+            l.home_x - 1.0f32,
+            last.home_x + last.wide + 1.0f32,
+            y,
+            num.hi(1.5f32, t.laid_size * 0.09f32),
+            color,
+        )
+    }
+}
+
+// A button that hangs as the paper does.
+fn button(
+    mut kids: List[Node],
+    st: play.State,
+    pal: palette.Palette,
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    x: f32,
+    y: f32,
+    w: f32,
+    key: u64,
+    label: String,
+    main: bool,
+    msg: terms.Msg,
+) {
+    if !terms.sags(t) {
+        list.push(
+            mut kids,
+            parts.holding(
+                key,
+                t.x + x,
+                t.y + y,
+                ui_core.vnode.box_v(
+                    [BlockMouse],
+                    [parts.board(st.fonts, pal, key, string.from(label), main, Terms(msg))],
+                ),
+            ),
+        )
+        return
+    }
+    let (paper, ink) = if main {
+        (pal.dye, pal.card)
+    } else {
+        (pal.card, pal.ink)
+    }
+    let on = press(mut kids, t, key, x, y, w, HIGH, label, [], Terms(msg))
+    let ground = if on {
+        palette.mix(paper, ink, 0.12f32)
+    } else {
+        paper
+    }
+    fill(mut kids, t, x, y, w, HIGH, ground)
+    let edge = if main {
+        ground
+    } else {
+        ink
+    }
+    for down in [0.5f32, HIGH - 0.5f32] {
+        rule(mut kids, t, x, x + w, y + down, 1.4f32, edge)
+    }
+    for side in [x, x + w - 1.0f32] {
+        fill(mut kids, t, side, y, 1.5f32, HIGH, edge)
+    }
+    script(mut kids, t, mut reg, label, st.fonts.semi, 14.0f32, x + 16.0f32, y + 22.0f32, ink)
+}
+
+const HIGH: f32 = 34.0
+
+fn footer(
+    mut kids: List[Node],
+    st: play.State,
+    pal: palette.Palette,
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    ink: ui_core.geom.Color,
+    posed: bool,
+) {
+    let top = t.h - t.foot
+    let signed = option.is_some(t.stamp)
+    let note = if !posed && signed && !string.is_empty(st.sent) {
+        string.from(st.sent)
+    } else {
+        terms.note_text(t.note)
+    }
+    let y = top + 47.0f32
+    let mut x = 18.0f32
+    line(mut kids, t, mut reg, note, st.fonts.regular, 13.0f32, x, top + 24.0f32, ink)
+    if posed {
+        return
+    }
+    let empty = string.is_empty(string.trim(t.ed.text))
+    let acts: List[(u64, String, terms.Msg)] = if signed {
+        [(play.KEY_ONE, "Keep a copy", Copy), (play.KEY_TWO, "Another copy", Another)]
+    } else if empty {
+        [(play.KEY_ONE, "Undo", Undo), (play.KEY_TWO, "Another copy", Another)]
+    } else {
+        [(play.KEY_ONE, "Strike out", Strike), (play.KEY_TWO, "Undo", Undo)]
+    }
+    for (key, label, msg) in acts {
+        let w = wide_of(mut reg, label, st.fonts.semi, 14.0f32) + 32.0f32
+        let main = signed && key == play.KEY_ONE
+        button(mut kids, st, pal, t, mut reg, x, y, w, key, label, main, msg)
+        x += w + 10.0f32
+    }
+}
+
+// Anywhere, but not on what it takes to get rid of them again.
+fn scattered(t: terms.Terms, k: u64, wide: f32) -> (f32, f32) noalloc {
+    let r = terms.at_rest(t)
+    let down = terms.droop_goal(t)
+    let mut spot = (0.0f32, 0.0f32)
+    for i in 0u64 .. 24 {
+        let x = 10.0f32 + num.pick(k + i * 101, 551) * (t.vw - wide - 20.0f32)
+        let y = 70.0f32 + num.pick(k + i * 101, 552) * (t.vh - 124.0f32)
+        spot = (x, y)
+        let beside = num.gt(x, r.x + r.w) || num.lt(x + wide, r.x)
+        let title = num.gt(y + 40.0f32, r.y) && num.lt(y, r.y + terms.TITLE + down)
+        let foot = num.gt(y + 40.0f32, r.y + r.h - t.foot) && num.lt(y, r.y + r.h + down)
+        let inside = num.gt(y + 40.0f32, r.y) && num.lt(y, r.y + r.h + down)
+        let numbers = inside && num.lt(x, r.x + terms.margin(r.w))
+        if beside || !(title || foot || numbers) {
+            return spot
+        }
+    }
+    spot
+}
+
+// As many as the agreement says. The first is where it belongs.
+fn agrees(
+    mut kids: List[Node],
+    st: play.State,
+    pal: palette.Palette,
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+) {
+    if option.is_some(t.stamp) {
+        return
+    }
+    let up = num.whole(float.floor(t.buttons + 0.5f32))
+    let label = if string.byte_len(t.rules.label) > 16 {
+        "Agree"
+    } else {
+        string.from(t.rules.label)
+    }
+    let wide = wide_of(mut reg, label, st.fonts.semi, 14.0f32) + 32.0f32
+    for i in 0u32 .. up {
+        let k: u64 = int.widen(i)
+        let key = play.KEY_AGREE + k
+        if i == 0 {
+            let (x, y) = (t.w - wide - 16.0f32, t.h - t.foot + 47.0f32)
+            button(mut kids, st, pal, t, mut reg, x, y, wide, key, label, true, Agree)
+            continue
+        }
+        let (x, y) = scattered(t, k, wide)
+        list.push(
+            mut kids,
+            parts.holding(
+                key,
+                x,
+                y,
+                ui_core.vnode.box_v(
+                    [BlockMouse],
+                    [parts.board(st.fonts, pal, key, string.from(label), true, Terms(Agree))],
+                ),
+            ),
+        )
+    }
+}
+
+fn stamp_line(
+    mut kids: List[Node],
+    mut reg: ui_text.text.FontRegistry,
+    text: String,
+    font: u32,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: ui_core.geom.Color,
+) {
+    // Laid out at one size, so that it does not shimmer as it lands.
+    let lay = ui_text.text.layout_text(mut reg, text, font, 100.0f32, 0, None)
+    let k = size / 100.0f32
+    for g in lay.glyphs {
+        let along = (g.x + g.advance * 0.5f32 - lay.width * 0.5f32) * k
+        // The middle of the letter, then back to its corner.
+        let mx = x + along * num.cos(TILT)
+        let my = y - along * num.sin(TILT)
+        let id = bend.glyph(mut reg, g.font_id, g.glyph_id, g.advance / 100.0f32, -TILT)
+        list.push(
+            mut kids,
+            parts.draw(id, mx - g.advance * 0.5f32 * k, my + bend.WAIST * size, size, color),
+        )
+    }
+}
+
+// A multiple of the angles a letter can have.
+const TILT: f32 = 0.29452431
+
+fn stamp(
+    mut kids: List[Node],
+    st: play.State,
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    s: terms.Stamp,
+) {
+    let k = 1.0f32 + 0.9f32 * (1.0f32 - num.smooth(0.0f32, 0.13f32, s.t))
+    let color = parts.tint(ui_core.geom.hex(PEN), 0.9f32 * num.smooth(0.0f32, 0.09f32, s.t))
+    let px = t.w * 0.6f32
+    let x = t.x + px
+    let y = t.y + terms.TITLE + t.doc_h * 0.5f32 + terms.sag(t, px)
+    let big = num.lo(54.0f32, t.w * 0.12f32) * k
+    let (c, d) = (num.cos(-TILT), num.sin(-TILT))
+    let spot = fn(u: f32, v: f32) -> (f32, f32) {
+        (x + u * c - v * d, y + u * d + v * c)
+    }
+    let (ax, ay) = spot(0.0f32, -big * 0.22f32)
+    let (bx, by) = spot(0.0f32, big * 0.56f32)
+    stamp_line(mut kids, mut reg, "AGREED", st.fonts.black, ax, ay, big, color)
+    stamp_line(
+        mut kids,
+        mut reg,
+        if s.amended {
+            "AS AMENDED"
+        } else {
+            "UNREAD"
+        },
+        st.fonts.black,
+        bx,
+        by,
+        big * 0.36f32,
+        color,
+    )
+    let (w, h) = (big * 2.35f32, big * 0.98f32)
+    for inset in [0.0f32, big * 0.13f32] {
+        let (u, v) = (w - inset, h - inset)
+        let thick = if num.gt(inset, 0.0f32) {
+            1.2f32
+        } else {
+            3.4f32
+        }
+        let corners: List[(f32, f32)] = [spot(-u, -v), spot(u, -v), spot(u, v), spot(-u, v)]
+        for i in 0u64 .. 4 {
+            stroke(mut kids, corners[i], corners[(i + 1) % 4], thick, color)
+        }
+    }
+}
+
+fn sheep(mut kids: List[Node], t: terms.Terms, pal: palette.Palette) {
+    for s in t.sheep {
+        let turn = if s.left {
+            2u32
+        } else {
+            0u32
+        }
+        let bob = 3.0f32 * float.abs(num.sin(s.gait))
+        let nod = if num.gt(s.shy, 0.0f32) {
+            0.0f32
+        } else {
+            1.5f32 * num.sin(s.chew * 30.0f32)
+        }
+        let x = s.x - terms.SHEEP_SIZE * 0.5f32
+        let y = s.y - bob + nod
+        list.push(mut kids, parts.draw(art.RAM + turn, x, y, terms.SHEEP_SIZE, pal.ink))
+        list.push(mut kids, parts.draw(art.RAM_SADDLE + turn, x, y, terms.SHEEP_SIZE, pal.dye))
+    }
+}
+
+fn tab_button(
+    st: play.State,
+    ink: ui_core.geom.Color,
+    tab: play.Tab,
+    key: u64,
+    take name: String,
+) -> Node {
+    let on = st.tab == tab
+    ui_core.vnode.button(
+        key,
+        take name,
+        [
+            H(28.0),
+            PadXY(x: 10.0, y: 0.0),
+            Radius(3.0),
+            Bg(parts.tint(
+                ink,
+                if on {
+                    0.09f32
+                } else {
+                    0.0f32
+                },
+            )),
+            TextColor(
+                if on {
+                    ink
+                } else {
+                    parts.tint(ink, 0.66f32)
+                },
+            ),
+            FontSize(13.0),
+            FontId(st.fonts.semi),
+            NoWrap,
+            AlignItems(AlignCenter),
+            JustifyContent(JustifyCenter),
+            SemRole(RoleTab),
+            SemSelected(on),
+        ],
+        [Bg(parts.tint(ink, 0.13f32))],
+        Show(tab),
+    )
+}
+
+pub fn tabs(st: play.State, ink: ui_core.geom.Color) -> Node {
+    ui_core.vnode.row(
+        [Gap(4.0), AlignItems(AlignCenter), SemRole(RoleTabList)],
+        [
+            tab_button(st, ink, General, play.KEY_GENERAL, "General"),
+            tab_button(st, ink, Terms, play.KEY_TERMS, "Terms"),
+        ],
+    )
+}
+
+// The tabs on paper that sags.
+fn hung_tabs(
+    mut kids: List[Node],
+    st: play.State,
+    t: terms.Terms,
+    mut reg: ui_text.text.FontRegistry,
+    ink: ui_core.geom.Color,
+) {
+    let all: List[
+        (play.Tab, u64, String),
+    ] = [(Terms, play.KEY_TERMS, "Terms"), (General, play.KEY_GENERAL, "General")]
+    let mut x = t.w - 14.0f32
+    for (tab, key, name) in all {
+        let w = wide_of(mut reg, name, st.fonts.semi, 13.0f32) + 20.0f32
+        x -= w
+        let on = press(
+            mut kids,
+            t,
+            key,
+            x,
+            8.0f32,
+            w,
+            28.0f32,
+            name,
+            [SemRole(RoleTab), SemSelected(tab == st.tab)],
+            Show(tab),
+        )
+        if tab == st.tab || on {
+            fill(mut kids, t, x, 8.0f32, w, 28.0f32, palette.mix(t.paper, ink, 0.09f32))
+        }
+        let color = if tab == st.tab {
+            ink
+        } else {
+            parts.tint(ink, 0.66f32)
+        }
+        script(mut kids, t, mut reg, name, st.fonts.semi, 13.0f32, x + 10.0f32, 26.6f32, color)
+        x -= 4.0f32
+    }
+}
+
+// `posed` is for a picture to keep: only the paper and what is on it.
+pub fn picture(
+    mut kids: List[Node],
+    st: play.State,
+    t: terms.Terms,
+    pal: palette.Palette,
+    mut reg: ui_text.text.FontRegistry,
+    posed: bool,
+) {
+    let ink = fore(t)
+    if !posed {
+        // Everything round the paper scrolls it.
+        list.push(
+            mut kids,
+            ui_core.vnode.overlay(
+                0,
+                ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, 0.0f32, 0.0f32),
+                [SemHidden],
+                ui_core.vnode.keyed_box(
+                    play.KEY_DESK,
+                    [W(st.field.w), H(st.field.h), Draggable, TakesWheel],
+                    list.new(),
+                ),
+            ),
+        )
+    }
+    paper(mut kids, t, ink)
+    // On round paper the line stops where the paper does.
+    let bend = num.lo(t.round, num.lo(t.w, t.h) * 0.5f32)
+    let up = num.hi(bend - terms.TITLE, 0.0f32)
+    let inset = num.hi(bend - float.sqrt(bend * bend - up * up), 1.0f32)
+    rule(mut kids, t, inset, t.w - inset, terms.TITLE, 1.0f32, palette.mix(t.paper, ink, 0.18f32))
+    let title = if posed {
+        "Terms"
+    } else {
+        "Preferences"
+    }
+    line(mut kids, t, mut reg, title, st.fonts.semi, 15.0f32, 18.0f32, 27.0f32, ink)
+    chosen(mut kids, t, palette.mix(t.paper, pal.dye, 0.24f32))
+    if !posed {
+        let left = terms.margin(t.laid_w) - 6.0f32
+        list.push(
+            mut kids,
+            parts.holding(
+                terms.KEY_DOC,
+                t.x + left,
+                t.y + terms.TITLE,
+                ui_core.vnode.described(
+                    ui_core.vnode.clickable(
+                        terms.KEY_DOC,
+                        [
+                            W(num.hi(t.w - left - 6.0f32, 1.0f32)),
+                            H(t.doc_h + num.hi(t.droop, 0.0f32)),
+                            Draggable,
+                            TakesWheel,
+                            Cursor(CursorText),
+                            SemRole(RoleTextInput),
+                            Multiline,
+                        ],
+                        list.new(),
+                        Terms(Here),
+                        list.new(),
+                    ),
+                    "Terms",
+                    string.from(t.ed.text),
+                ),
+            ),
+        )
+    }
+    footer(mut kids, st, pal, t, mut reg, ink, posed)
+    if !posed {
+        numbers(mut kids, st, t, mut reg, ink)
+    }
+    letters(mut kids, t, mut reg)
+    strikes(mut kids, t)
+    if t.focused && !posed {
+        let (x, y, h) = terms.caret(t)
+        list.push(mut kids, parts.at(x - 0.75f32, y, [W(1.5), H(h), Bg(ink)]))
+    }
+    if !posed && terms.sags(t) {
+        hung_tabs(mut kids, st, t, mut reg, ink)
+    } else if !posed {
+        list.push(
+            mut kids,
+            parts.at_right(play.KEY_TERMS, t.x + t.w - 14.0f32, t.y + 8.0f32, tabs(st, ink)),
+        )
+    }
+    if let Some(s) = t.stamp {
+        stamp(mut kids, st, t, mut reg, s)
+    }
+    sheep(mut kids, t, pal)
+    if !posed {
+        agrees(mut kids, st, pal, t, mut reg)
+    }
+}

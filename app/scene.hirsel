@@ -4,81 +4,6 @@ const KEY_LAND: u64 = 80001
 
 const LEG_LONG: f32 = 15.0
 
-fn tint(c: ui_core.geom.Color, a: f32) -> ui_core.geom.Color noalloc {
-    ui_core.geom.color_scale_alpha(c, a)
-}
-
-fn none() -> List[ui_core.vnode.Element[play.Msg]] {
-    list.new()
-}
-
-// A box at a place, taking no input.
-fn at(x: f32, y: f32, ops: List[ui_core.style.StyleOp]) -> ui_core.vnode.Element[play.Msg] {
-    ui_core.vnode.overlay(
-        0,
-        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
-        [NoPointer, SemHidden],
-        ui_core.vnode.box_v(ops, none()),
-    )
-}
-
-fn holding(
-    x: f32,
-    y: f32,
-    take child: ui_core.vnode.Element[play.Msg],
-) -> ui_core.vnode.Element[play.Msg] {
-    ui_core.vnode.overlay(
-        0,
-        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
-        [],
-        take child,
-    )
-}
-
-// A drawing whose unit square is `size` wide, its left edge at `x` and its ground at `y`.
-fn draw(
-    id: u32,
-    x: f32,
-    y: f32,
-    size: f32,
-    color: ui_core.geom.Color,
-) -> ui_core.vnode.Element[play.Msg] {
-    ui_core.vnode.overlay(
-        0,
-        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y - size),
-        [NoPointer, SemHidden],
-        ui_core.vnode.icon(id, size, color),
-    )
-}
-
-fn words(
-    x: f32,
-    y: f32,
-    take text: String,
-    ops: List[ui_core.style.StyleOp],
-) -> ui_core.vnode.Element[play.Msg] {
-    ui_core.vnode.overlay(
-        0,
-        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
-        [NoPointer],
-        ui_core.vnode.text_v(take text, ops),
-    )
-}
-
-fn centred(
-    x: f32,
-    y: f32,
-    take text: String,
-    ops: List[ui_core.style.StyleOp],
-) -> ui_core.vnode.Element[play.Msg] {
-    ui_core.vnode.overlay(
-        0,
-        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorCenter, x, y),
-        [NoPointer],
-        ui_core.vnode.text_v(take text, ops),
-    )
-}
-
 // The plate in the window: its scale, and where its left and top edges fall.
 type Fit {
     s: f32,
@@ -111,7 +36,7 @@ fn layer(
         if num.lt(x + size, 0.0f32) || num.gt(x, w) {
             continue
         }
-        list.push(mut kids, draw(p.id, x, f.y + p.y * f.s, size, color))
+        list.push(mut kids, parts.draw(p.id, x, f.y + p.y * f.s, size, color))
     }
 }
 
@@ -182,7 +107,7 @@ fn props(
         if num.lt(x + size, 0.0f32) || num.gt(x, st.field.w) {
             continue
         }
-        list.push(mut kids, draw(p.kind + sway(st, p.phase), x, f.y + p.y * f.s, size, color))
+        list.push(mut kids, parts.draw(p.kind + sway(st, p.phase), x, f.y + p.y * f.s, size, color))
     }
 }
 
@@ -200,14 +125,14 @@ fn sky(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
             let r = 1.2f32 + 1.4f32 * num.pick(i, 143)
             list.push(
                 mut kids,
-                at(
+                parts.at(
                     num.pick(i, 140) * w,
                     y,
                     [
                         W(r),
                         H(r),
                         Radius(r * 0.5f32),
-                        Bg(tint(pal.ink, pal.night * twinkle * st.open)),
+                        Bg(parts.tint(pal.ink, pal.night * twinkle * st.open)),
                     ],
                 ),
             )
@@ -217,11 +142,11 @@ fn sky(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
     let y = y0 + up * h * 0.9f32
     let r = num.clamp(w * 0.036f32, 27.0f32, 46.0f32)
     let disc = if day {
-        ui_core.vnode.box_v([W(2.0f32 * r), H(2.0f32 * r), Radius(r), Bg(pal.sun)], none())
+        ui_core.vnode.box_v([W(2.0f32 * r), H(2.0f32 * r), Radius(r), Bg(pal.sun)], parts.none())
     } else {
         ui_core.vnode.box_v(
             [W(2.0f32 * r), H(2.0f32 * r)],
-            [draw(art.MOON, 0.0f32, 2.0f32 * r, 2.0f32 * r, pal.ink)],
+            [parts.draw(art.MOON, 0.0f32, 2.0f32 * r, 2.0f32 * r, pal.ink)],
         )
     }
     list.push(
@@ -250,7 +175,13 @@ fn clouds(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
         let cy = 40.0f32 + st.field.top * 0.44f32 * num.pick(i, 153)
         list.push(
             mut kids,
-            draw(art.CLOUD, cx, cy + size * 0.2f32, size, tint(pal.ridge, 0.42f32 * st.open)),
+            parts.draw(
+                art.CLOUD,
+                cx,
+                cy + size * 0.2f32,
+                size,
+                parts.tint(pal.ridge, 0.42f32 * st.open),
+            ),
         )
     }
 }
@@ -267,7 +198,7 @@ fn post(
 ) {
     let size = 34.0f32 * grown
     if num.gt(size, 1.0f32) {
-        list.push(mut kids, draw(art.POST + n % 3, x - size * 0.5f32, y, size, color))
+        list.push(mut kids, parts.draw(art.POST + n % 3, x - size * 0.5f32, y, size, color))
     }
 }
 
@@ -293,10 +224,10 @@ fn run_of_posts(
     for i in 0u32 .. 3 {
         list.push(
             mut kids,
-            at(
+            parts.at(
                 x0,
                 y - (9.0f32 + 9.0f32 * num.of_u32(i)),
-                [W(wide * g), H(1.2f32), Bg(tint(pal.ink, 0.75f32 * g))],
+                [W(wide * g), H(1.2f32), Bg(parts.tint(pal.ink, 0.75f32 * g))],
             ),
         )
     }
@@ -322,10 +253,10 @@ fn side_of_posts(
     for i in 0u32 .. 3 {
         list.push(
             mut kids,
-            at(
+            parts.at(
                 x - 3.0f32 + 3.0f32 * num.of_u32(i),
                 y0 - 9.0f32 - 9.0f32 * num.of_u32(i),
-                [W(1.2f32), H(long * g), Bg(tint(pal.ink, 0.6f32 * g))],
+                [W(1.2f32), H(long * g), Bg(parts.tint(pal.ink, 0.6f32 * g))],
             ),
         )
     }
@@ -397,7 +328,7 @@ fn gate(
             4
         },
     )
-    draw(art.GATE, x, y, size * g, pal.dye)
+    parts.draw(art.GATE, x, y, size * g, pal.dye)
 }
 
 // ---- the window ---------------------------------------------------------------
@@ -510,8 +441,13 @@ fn window(
                 W(p.w - 2.0f32),
                 H(flock.TITLE),
                 AlignItems(AlignCenter),
-                PadXY(x: 18.0f32, y: 0.0f32),
-                SemRole(RoleHeading),
+                JustifyContent(JustifyBetween),
+                PadEdges(ui_core.geom.Edges(
+                    top: 0.0f32,
+                    right: 8.0f32,
+                    bottom: 0.0f32,
+                    left: 18.0f32,
+                )),
             ],
             [
                 ui_core.vnode.text_v(
@@ -520,8 +456,13 @@ fn window(
                     } else {
                         "Preferences"
                     },
-                    [FontSize(15.0), FontId(fo.semi), TextColor(pal.ink)],
+                    [FontSize(15.0), FontId(fo.semi), TextColor(pal.ink), SemRole(RoleHeading)],
                 ),
+                if st.phase == Office {
+                    contract.tabs(st, pal.ink)
+                } else {
+                    ui_core.vnode.empty()
+                },
             ],
         ),
     )
@@ -558,7 +499,11 @@ fn window(
             ui_core.vnode.box_v(
                 [W(p.w - 2.0f32), H(p.row), Row, AlignItems(AlignCenter)],
                 [
-                    at(17.0f32, 0.0f32, [W(p.w - 36.0f32), H(1.0), Bg(tint(pal.rule, 0.8f32))]),
+                    parts.at(
+                        17.0f32,
+                        0.0f32,
+                        [W(p.w - 36.0f32), H(1.0), Bg(parts.tint(pal.rule, 0.8f32))],
+                    ),
                     ui_core.vnode.row(
                         [PadXY(x: 18.0f32, y: 0.0f32), Gap(8.0), AlignItems(AlignCenter)],
                         take bits,
@@ -566,7 +511,7 @@ fn window(
                     if home {
                         ui_core.vnode.empty()
                     } else {
-                        at(
+                        parts.at(
                             p.w - 19.0f32 - cw,
                             (p.row - ch) * 0.5f32,
                             [
@@ -577,7 +522,7 @@ fn window(
                                     width: 1.0,
                                     dash: 4.0,
                                     gap: 4.0,
-                                    color: tint(pal.mute, 0.55f32),
+                                    color: parts.tint(pal.mute, 0.55f32),
                                 ),
                             ],
                         )
@@ -624,7 +569,7 @@ fn window(
                 H(flock.FOOT),
                 AlignItems(AlignCenter),
                 PadXY(x: 18.0f32, y: 0.0f32),
-                Bg(tint(pal.rule, 0.28f32)),
+                Bg(parts.tint(pal.rule, 0.28f32)),
             ],
             [
                 ui_core.vnode.text_v(
@@ -652,7 +597,7 @@ fn window(
                     Clip,
                     BlockMouse,
                     Bg(pal.card),
-                    Border(width: 1.0, color: tint(pal.ink, 0.42f32)),
+                    Border(width: 1.0, color: parts.tint(pal.ink, 0.42f32)),
                     Radius(4.0),
                     Shadow(blur: 26.0, dy: 10.0, color: ui_core.geom.rgba(0.05, 0.1, 0.08, 0.16)),
                     SemRole(RoleGroup),
@@ -781,7 +726,7 @@ fn control(
                                 color: if on {
                                     c
                                 } else {
-                                    tint(c, 0.0f32)
+                                    parts.tint(c, 0.0f32)
                                 },
                             ),
                             Cursor(CursorPointer),
@@ -790,7 +735,7 @@ fn control(
                         ],
                         [Border(width: 1.5, color: c)],
                         Dye(d),
-                        [ui_core.vnode.box_v([W(14.0), H(14.0), Radius(7.0), Bg(c)], none())],
+                        [ui_core.vnode.box_v([W(14.0), H(14.0), Radius(7.0), Bg(c)], parts.none())],
                     ),
                     dye_name(d),
                 ),
@@ -919,7 +864,7 @@ fn eyes(
         let cy = top + 4.0f32 - out * 8.0f32
         list.push(
             mut kids,
-            at(
+            parts.at(
                 cx - wide * 0.5f32,
                 cy - tall * 0.5f32,
                 [
@@ -934,7 +879,7 @@ fn eyes(
         if !blink {
             list.push(
                 mut kids,
-                at(
+                parts.at(
                     cx + px - 2.5f32,
                     cy + py - 2.5f32,
                     [W(5.0), H(5.0), Radius(2.5), Bg(ui_core.geom.hex(0x192522))],
@@ -1017,7 +962,10 @@ fn tuft(
     r: f32,
     color: ui_core.geom.Color,
 ) {
-    list.push(mut kids, at(x - r, y - r, [W(2.0f32 * r), H(2.0f32 * r), Radius(r), Bg(color)]))
+    list.push(
+        mut kids,
+        parts.at(x - r, y - r, [W(2.0f32 * r), H(2.0f32 * r), Radius(r), Bg(color)]),
+    )
 }
 
 fn legs(
@@ -1057,7 +1005,7 @@ fn legs(
                     0
                 }
         }
-        list.push(mut kids, draw(id, lx - size * 0.5f32, under + long, size, pal.ink))
+        list.push(mut kids, parts.draw(id, lx - size * 0.5f32, under + long, size, pal.ink))
     }
 }
 
@@ -1109,10 +1057,10 @@ fn critter(st: play.State, kind: u64) -> ui_core.vnode.Element[play.Msg] {
         let sw = c.w * 0.86f32 * s
         list.push(
             mut kids,
-            at(
+            parts.at(
                 (c.w - sw) * 0.5f32,
                 c.h + long + c.lift + bob - 3.0f32,
-                [W(sw), H(6.0), Radius(3.0), Bg(tint(pal.ink, 0.16f32 * s))],
+                [W(sw), H(6.0), Radius(3.0), Bg(parts.tint(pal.ink, 0.16f32 * s))],
             ),
         )
     }
@@ -1133,8 +1081,8 @@ fn critter(st: play.State, kind: u64) -> ui_core.vnode.Element[play.Msg] {
         AlignItems(AlignCenter),
         JustifyContent(JustifyCenter),
         Radius(4.0),
-        Bg(tint(pal.card, wild)),
-        Border(width: 1.2, color: tint(pal.ink, 0.72f32 * wild)),
+        Bg(parts.tint(pal.card, wild)),
+        Border(width: 1.2, color: parts.tint(pal.ink, 0.72f32 * wild)),
     ]
     if home {
         list.push(mut ops, SemRole(RoleGroup))
@@ -1155,7 +1103,8 @@ fn critter(st: play.State, kind: u64) -> ui_core.vnode.Element[play.Msg] {
     }
     list.push(
         mut kids,
-        holding(
+        parts.holding(
+            play.KEY_CARD + kind,
             0.0f32,
             0.0f32,
             ui_core.vnode.keyed_box(play.KEY_CARD + kind, ops, [control(st, pal, th, kind)]),
@@ -1194,7 +1143,7 @@ fn dog(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
             let y = num.lo(ay, by)
             list.push(
                 mut kids,
-                at(
+                parts.at(
                     ax,
                     y,
                     [
@@ -1204,7 +1153,7 @@ fn dog(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
                             y0: ay - y,
                             y1: by - y,
                             width: 2.2,
-                            color: tint(pal.sun, 0.85f32 * num.unit(1.0f32 - age)),
+                            color: parts.tint(pal.sun, 0.85f32 * num.unit(1.0f32 - age)),
                         ),
                     ],
                 ),
@@ -1217,14 +1166,14 @@ fn dog(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
         let r = 26.0f32 + 250.0f32 * (1.0f32 - (1.0f32 - k) * (1.0f32 - k))
         list.push(
             mut kids,
-            at(
+            parts.at(
                 d.x - r,
                 d.y - 16.0f32 - r * 0.62f32,
                 [
                     W(2.0f32 * r),
                     H(1.24f32 * r),
                     Radius(r * 0.62f32),
-                    Border(width: 1.6, color: tint(pal.sun, 0.8f32 * (1.0f32 - k))),
+                    Border(width: 1.6, color: parts.tint(pal.sun, 0.8f32 * (1.0f32 - k))),
                 ],
             ),
         )
@@ -1241,7 +1190,11 @@ fn dog(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
     }
     list.push(
         mut kids,
-        at(d.x - 22.0f32, d.y - 3.0f32, [W(44.0), H(6.0), Radius(3.0), Bg(tint(pal.ink, 0.16f32))]),
+        parts.at(
+            d.x - 22.0f32,
+            d.y - 3.0f32,
+            [W(44.0), H(6.0), Radius(3.0), Bg(parts.tint(pal.ink, 0.16f32))],
+        ),
     )
     let spots: List[f32] = if d.left {
         [0.80f32, 0.70f32, 0.40f32, 0.30f32]
@@ -1256,16 +1209,19 @@ fn dog(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
         } else {
             art.LEG_STAND
         }
-        list.push(mut kids, draw(id, x + size * spots[int.widen(i)] - 11.0f32, y, 22.0f32, pal.ink))
+        list.push(
+            mut kids,
+            parts.draw(id, x + size * spots[int.widen(i)] - 11.0f32, y, 22.0f32, pal.ink),
+        )
     }
-    list.push(mut kids, draw(art.DOG + turn, x, y, size, pal.ink))
-    list.push(mut kids, draw(art.DOG_BIB + turn, x, y, size, pal.card))
-    list.push(mut kids, draw(art.DOG_SCARF + turn, x, y, size, pal.dye))
+    list.push(mut kids, parts.draw(art.DOG + turn, x, y, size, pal.ink))
+    list.push(mut kids, parts.draw(art.DOG_BIB + turn, x, y, size, pal.card))
+    list.push(mut kids, parts.draw(art.DOG_SCARF + turn, x, y, size, pal.dye))
     if num.lt(bark, 0.7f32) {
         let k = num.unit(bark / 0.12f32)
         list.push(
             mut kids,
-            centred(
+            parts.centred(
                 num.clamp(d.x, 60.0f32, st.field.w - 60.0f32),
                 d.y - 72.0f32 - 8.0f32 * k,
                 "WOOF",
@@ -1292,7 +1248,7 @@ fn puffs(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: p
                 p.x + u * (12.0f32 + 22.0f32 * k),
                 p.y - 3.0f32 - 8.0f32 * k * (2.0f32 - float.abs(u)),
                 r,
-                tint(pal.contour, 0.35f32 * num.unit(1.0f32 - k)),
+                parts.tint(pal.contour, 0.35f32 * num.unit(1.0f32 - k)),
             )
         }
     }
@@ -1327,47 +1283,6 @@ fn shepherd(st: play.State) -> String {
     }
 }
 
-fn board(
-    st: play.State,
-    pal: palette.Palette,
-    key: u64,
-    take text: String,
-    main: bool,
-    msg: play.Msg,
-) -> ui_core.vnode.Element[play.Msg] {
-    let (paper, ink) = if main {
-        (pal.dye, pal.card)
-    } else {
-        (pal.card, pal.ink)
-    }
-    ui_core.vnode.button(
-        key,
-        take text,
-        [
-            H(34.0),
-            PadXY(x: 15.0, y: 0.0),
-            Radius(3.0),
-            Bg(paper),
-            Border(
-                width: 1.0,
-                color: if main {
-                    pal.dye
-                } else {
-                    pal.ink
-                },
-            ),
-            TextColor(ink),
-            FontSize(14.0),
-            FontId(st.fonts.semi),
-            NoWrap,
-            AlignItems(AlignCenter),
-            JustifyContent(JustifyCenter),
-        ],
-        [Bg(palette.mix(paper, ink, 0.12f32))],
-        msg,
-    )
-}
-
 fn sign(
     st: play.State,
     pal: palette.Palette,
@@ -1380,14 +1295,20 @@ fn sign(
     let (wide, high) = (122.0f32, 30.0f32)
     let x = st.field.w - wide - 26.0f32
     let y = st.field.top + 18.0f32
-    holding(
+    parts.holding(
+        play.KEY_SIGN + 0x1000000,
         x,
         y - 62.0f32,
         ui_core.vnode.box_v(
             [W(wide), H(62.0), NoPointerSelf],
             [
-                at(wide * 0.5f32 - 2.0f32, 6.0f32, [W(4.0), H(56.0), Radius(1.0), Bg(pal.ink)]),
-                holding(
+                parts.at(
+                    wide * 0.5f32 - 2.0f32,
+                    6.0f32,
+                    [W(4.0), H(56.0), Radius(1.0), Bg(pal.ink)],
+                ),
+                parts.holding(
+                    play.KEY_SIGN,
                     0.0f32,
                     0.0f32,
                     ui_core.vnode.button(
@@ -1429,16 +1350,16 @@ fn slip(
     size: f32,
     a: f32,
 ) -> ui_core.vnode.Element[play.Msg] {
-    centred(
+    parts.centred(
         x,
         y,
         take text,
         [
             FontSize(size),
             FontId(st.fonts.semi),
-            TextColor(tint(pal.ink, a)),
-            Bg(tint(pal.card, a)),
-            Border(width: 1.0, color: tint(pal.ink, 0.5f32 * a)),
+            TextColor(parts.tint(pal.ink, a)),
+            Bg(parts.tint(pal.card, a)),
+            Border(width: 1.0, color: parts.tint(pal.ink, 0.5f32 * a)),
             Radius(3.0),
             PadXY(x: 12.0, y: 6.0),
             NoWrap,
@@ -1450,7 +1371,7 @@ fn banner(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
     if st.next {
         list.push(
             mut kids,
-            words(
+            parts.words(
                 24.0f32,
                 18.0f32,
                 "The next field",
@@ -1482,11 +1403,11 @@ fn banner(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
             }
         list.push(
             mut kids,
-            centred(
+            parts.centred(
                 mid,
                 y,
                 "That’ll do.",
-                [FontSize(big), FontId(st.fonts.black), TextColor(tint(pal.ink, a)), NoWrap],
+                [FontSize(big), FontId(st.fonts.black), TextColor(parts.tint(pal.ink, a)), NoWrap],
             ),
         )
         list.push(
@@ -1515,8 +1436,15 @@ fn banner(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
                     ui_core.vnode.row(
                         [Gap(10.0)],
                         [
-                            board(st, pal, play.KEY_SEND, "Send the picture", true, Send),
-                            board(st, pal, play.KEY_AGAIN, "Again", false, Again),
+                            parts.board(
+                                st.fonts,
+                                pal,
+                                play.KEY_SEND,
+                                "Send the picture",
+                                true,
+                                Send,
+                            ),
+                            parts.board(st.fonts, pal, play.KEY_AGAIN, "Again", false, Again),
                         ],
                     ),
                 ),
@@ -1544,14 +1472,14 @@ fn banner(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
         }
         list.push(
             mut kids,
-            centred(
+            parts.centred(
                 mid,
                 y,
                 "The controls got out.",
                 [
                     FontSize(big * 0.56f32),
                     FontId(st.fonts.black),
-                    TextColor(tint(pal.ink, shown)),
+                    TextColor(parts.tint(pal.ink, shown)),
                     NoWrap,
                 ],
             ),
@@ -1609,7 +1537,7 @@ fn more_rams(
         } else {
             2u32
         }
-        list.push(mut kids, draw(art.RAM + turn, x, y, size, tint(pal.ink, 0.85f32)))
+        list.push(mut kids, parts.draw(art.RAM + turn, x, y, size, parts.tint(pal.ink, 0.85f32)))
     }
 }
 
@@ -1619,15 +1547,15 @@ fn nerves(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
     let d = st.field.dog
     list.push(
         mut kids,
-        at(
+        parts.at(
             d.x - r,
             d.y - 14.0f32 - high,
             [
                 W(r * 2.0f32),
                 H(high * 2.0f32),
                 Radius(high),
-                Bg(tint(pal.sun, 0.05)),
-                Border(width: 1.2, color: tint(pal.sun, 0.6)),
+                Bg(parts.tint(pal.sun, 0.05)),
+                Border(width: 1.2, color: parts.tint(pal.sun, 0.6)),
             ],
         ),
     )
@@ -1639,10 +1567,10 @@ fn nerves(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
         let wide = 48.0f32
         let x = c.x - wide * 0.5f32
         let y = c.y - c.lift - 5.0f32
-        list.push(mut kids, at(x, y, [W(wide), H(4.0), Radius(2.0), Bg(pal.rule)]))
+        list.push(mut kids, parts.at(x, y, [W(wide), H(4.0), Radius(2.0), Bg(pal.rule)]))
         list.push(
             mut kids,
-            at(x, y, [W(num.hi(wide * c.scare, 1.0f32)), H(4.0), Radius(2.0), Bg(pal.sun)]),
+            parts.at(x, y, [W(num.hi(wide * c.scare, 1.0f32)), H(4.0), Radius(2.0), Bg(pal.sun)]),
         )
     }
 }
@@ -1663,7 +1591,7 @@ fn hill(
     list.push(mut kids, ground(st, pal, f, mut held, true))
     list.push(mut kids, ground(st, pal, f, mut held, false))
     props(mut kids, st, st.land.trees, f, pal.pine)
-    props(mut kids, st, st.land.grass, f, tint(pal.contour, 0.9f32))
+    props(mut kids, st, st.land.grass, f, parts.tint(pal.contour, 0.9f32))
     for r in st.land.rams {
         let size = r.size * f.s * 1.25f32
         let turn = if r.left {
@@ -1673,70 +1601,78 @@ fn hill(
         }
         let x = f.x + r.x * f.s
         let y = f.y + r.y * f.s
-        list.push(mut kids, draw(art.RAM + turn, x, y, size, pal.ink))
+        list.push(mut kids, parts.draw(art.RAM + turn, x, y, size, pal.ink))
         if r.lead {
-            list.push(mut kids, draw(art.RAM_SADDLE + turn, x, y, size, pal.dye))
+            list.push(mut kids, parts.draw(art.RAM_SADDLE + turn, x, y, size, pal.dye))
         }
     }
 }
 
-pub fn picture(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode.Element[play.Msg] {
+pub fn picture(
+    st: play.State,
+    mut held: ui_core.reuse.Regions,
+    mut reg: ui_text.text.FontRegistry,
+) -> ui_core.vnode.Element[play.Msg] {
     let w = st.field.w
     let h = st.field.h
     let pal = palette.at(st.look.hour, st.look.dye)
     let th = palette.theme(pal, st.fonts.regular)
     let mut kids: List[ui_core.vnode.Element[play.Msg]] = list.new()
     let plain = !num.gt(st.open, 0.001f32)
-    if !plain {
-        sky(mut kids, st, pal)
-        clouds(mut kids, st, pal)
-        hill(mut kids, st, pal, mut held)
-        more_rams(mut kids, st, pal)
-        // Everything out here is ground to press on.
-        list.push(
-            mut kids,
-            ui_core.vnode.overlay(
-                0,
-                ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, 0.0f32, st.field.top),
-                [SemHidden],
-                ui_core.vnode.keyed_box(
-                    play.KEY_GROUND,
-                    [W(w), H(num.hi(h - st.field.top, 1.0f32)), Draggable],
-                    list.new(),
+    if st.tab == Terms && !st.next {
+        contract.picture(mut kids, st, st.terms, pal, mut reg, false)
+    } else {
+        if !plain {
+            sky(mut kids, st, pal)
+            clouds(mut kids, st, pal)
+            hill(mut kids, st, pal, mut held)
+            more_rams(mut kids, st, pal)
+            // Everything out here is ground to press on.
+            list.push(
+                mut kids,
+                ui_core.vnode.overlay(
+                    0,
+                    ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, 0.0f32, st.field.top),
+                    [SemHidden],
+                    ui_core.vnode.keyed_box(
+                        play.KEY_GROUND,
+                        [W(w), H(num.hi(h - st.field.top, 1.0f32)), Draggable],
+                        list.new(),
+                    ),
                 ),
-            ),
-        )
-        banner(mut kids, st, pal)
-        if !st.next {
-            fence_back(mut kids, st, pal)
-        }
-    }
-    if !st.next {
-        list.push(mut kids, window(st, pal, th))
-    }
-    if !plain {
-        if !st.next {
-            fence_front(mut kids, st, pal)
-            if st.can.next && !st.field.pen.below && num.gt(st.open, 0.99f32) {
-                list.push(mut kids, sign(st, pal, th))
+            )
+            banner(mut kids, st, pal)
+            if !st.next {
+                fence_back(mut kids, st, pal)
             }
         }
-        puffs(mut kids, st, pal)
-    }
-    if num.gt(st.field.top + 60.0f32, st.field.dog.y) {
-        dog(mut kids, st, pal)
-    }
-    for k in 0 .. flock.COUNT {
-        // The window next door has no row for one that is home.
-        if !st.next || st.field.critters[k].mode != Home {
-            list.push(mut kids, critter(st, k))
+        if !st.next {
+            list.push(mut kids, window(st, pal, th))
         }
-    }
-    if !num.gt(st.field.top + 60.0f32, st.field.dog.y) {
-        dog(mut kids, st, pal)
-    }
-    if st.dials.nerves && num.gt(st.open, 0.99f32) {
-        nerves(mut kids, st, pal)
+        if !plain {
+            if !st.next {
+                fence_front(mut kids, st, pal)
+                if st.can.next && !st.field.pen.below && num.gt(st.open, 0.99f32) {
+                    list.push(mut kids, sign(st, pal, th))
+                }
+            }
+            puffs(mut kids, st, pal)
+        }
+        if num.gt(st.field.top + 60.0f32, st.field.dog.y) {
+            dog(mut kids, st, pal)
+        }
+        for k in 0 .. flock.COUNT {
+            // The window next door has no row for one that is home.
+            if !st.next || st.field.critters[k].mode != Home {
+                list.push(mut kids, critter(st, k))
+            }
+        }
+        if !num.gt(st.field.top + 60.0f32, st.field.dog.y) {
+            dog(mut kids, st, pal)
+        }
+        if st.dials.nerves && num.gt(st.open, 0.99f32) {
+            nerves(mut kids, st, pal)
+        }
     }
     if !st.next {
         list.push(mut kids, panel.corner(st, pal, th))
@@ -1764,8 +1700,86 @@ pub fn picture(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode
 
 // ---- to send ------------------------------------------------------------------
 
-pub fn boast(of: play.Sending) -> String {
-    "I herded eight loose controls home in \(took(of.took)). The dog ran \(ran(of.ran))."
+// What to say with it, and what to call the file.
+pub fn boast(of: play.Sitter) -> (String, String) {
+    match of {
+        Hill(
+            o,
+        ) => (
+            "I herded eight loose controls home in \(took(o.took)). The dog ran \(ran(o.ran)).",
+            "good-fences.png",
+        ),
+        Paper(t) => (
+            match t.stamp {
+                Some(Stamp(amended: true, ..)) => "I agreed to the terms, as amended.",
+                _ => "I agreed to the terms. I did not read them.",
+            },
+            "terms.png",
+        ),
+    }
+}
+
+// The name of the thing and where to find it, along the bottom.
+fn ribbon(
+    mut kids: List[ui_core.vnode.Element[play.Msg]],
+    st: play.State,
+    pal: palette.Palette,
+    w: f32,
+    h: f32,
+    k: f32,
+) {
+    list.push(
+        mut kids,
+        ui_core.vnode.overlay(
+            0,
+            ui_core.vnode.spec_inline(AnchorTopLeft, AnchorBottomLeft, 0.0f32, h),
+            [],
+            ui_core.vnode.row(
+                [
+                    W(w),
+                    H(RIBBON * k),
+                    Bg(pal.ink),
+                    PadXY(x: 40.0f32 * k, y: 0.0),
+                    AlignItems(AlignCenter),
+                    JustifyContent(JustifyBetween),
+                ],
+                [
+                    ui_core.vnode.text_v(
+                        "Good Fences",
+                        [
+                            FontSize(16.0f32 * k),
+                            FontId(st.fonts.black),
+                            TextColor(pal.card),
+                            NoWrap,
+                        ],
+                    ),
+                    ui_core.vnode.text_v(
+                        string.from(st.link),
+                        [FontSize(15.0f32 * k), FontId(st.fonts.semi), TextColor(pal.card), NoWrap],
+                    ),
+                ],
+            ),
+        ),
+    )
+}
+
+pub const RIBBON: f32 = 40.0
+
+// The signed copy, `k` times as large a sheet as the hill's.
+pub fn signed(
+    st: play.State,
+    t: terms.Terms,
+    w: f32,
+    h: f32,
+    k: f32,
+    mut reg: ui_text.text.FontRegistry,
+) -> ui_core.vnode.Element[play.Msg] {
+    let pal = palette.at(st.look.hour, st.look.dye)
+    let mut kids: List[ui_core.vnode.Element[play.Msg]] = list.new()
+    let sheet = terms.posed(t, w, h - RIBBON * k)
+    contract.picture(mut kids, st, sheet, pal, mut reg, true)
+    ribbon(mut kids, st, pal, w, h, k)
+    ui_core.vnode.box_v([W(w), H(h), Clip, Bg(pal.sky_top)], take kids)
 }
 
 // The hill as they left it, with everyone in front of it.
@@ -1784,7 +1798,7 @@ pub fn card(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode.El
     }
     list.push(
         mut kids,
-        words(
+        parts.words(
             40.0f32,
             30.0f32,
             take title,
@@ -1800,7 +1814,7 @@ pub fn card(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode.El
     )
     list.push(
         mut kids,
-        words(
+        parts.words(
             44.0f32,
             116.0f32, "Eight loose controls home in \(took(st.took)). The dog ran \(ran(st.field.dog.ran)).",
             [FontSize(20.0), FontId(st.fonts.semi), TextColor(pal.ink), NoWrap],
@@ -1818,34 +1832,7 @@ pub fn card(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode.El
         list.push(mut kids, critter(st, k))
     }
     dog(mut kids, st, pal)
-    list.push(
-        mut kids,
-        ui_core.vnode.overlay(
-            0,
-            ui_core.vnode.spec_inline(AnchorTopLeft, AnchorBottomLeft, 0.0f32, h),
-            [],
-            ui_core.vnode.row(
-                [
-                    W(w),
-                    H(40.0),
-                    Bg(pal.ink),
-                    PadXY(x: 40.0, y: 0.0),
-                    AlignItems(AlignCenter),
-                    JustifyContent(JustifyBetween),
-                ],
-                [
-                    ui_core.vnode.text_v(
-                        "Good Fences",
-                        [FontSize(16.0), FontId(st.fonts.black), TextColor(pal.card), NoWrap],
-                    ),
-                    ui_core.vnode.text_v(
-                        string.from(st.link),
-                        [FontSize(15.0), FontId(st.fonts.semi), TextColor(pal.card), NoWrap],
-                    ),
-                ],
-            ),
-        ),
-    )
+    ribbon(mut kids, st, pal, w, h, 1.0f32)
     ui_core.vnode.box_v(
         [W(w), H(h), Clip, BgGradient(top: pal.sky_top, bottom: pal.sky_low)],
         take kids,

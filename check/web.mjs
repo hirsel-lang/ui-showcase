@@ -1,19 +1,20 @@
 // Plays the app in a real browser with a real pointer: lets the controls out, follows one into
 // a second window and back, herds the Time slider through the gate, drags it to midnight and
-// looks at the sky, carries the rest home, and sends the picture.
+// looks at the sky, carries the rest home, and sends the picture. Before that it strikes a clause
+// from the Terms, writes its own, agrees and keeps a copy.
 //
 //   CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 [pictures-dir]
 //
 // Needs nothing but Node 22 or later. Places come from the page's accessibility mirror, and
 // the colour from a screenshot. Set SIZE=390x844 for a phone, EXTRA for more Chrome flags.
-// Between pictures WebGL draws nothing, so a machine without a GPU keeps up with the play.
+// While they run, WebGL draws only the pictures, so a machine without a GPU keeps up.
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const [url, pictures] = process.argv.slice(2);
-// PART=next plays the two windows, PART=round the rest. Without it, both.
+// PART=terms plays the Terms, PART=next the two windows, PART=round the rest. Without it, all.
 const part = (name) => (process.env.PART ?? name) === name;
 let [W, H] = (process.env.SIZE ?? '1240x800').split('x').map(Number);
 if (!url || !process.env.CHROME) throw new Error('usage: CHROME=… node check/web.mjs URL [pictures-dir]');
@@ -26,10 +27,10 @@ const chrome = spawn(process.env.CHROME, [
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-// Notes how loud each sound is. Draws only the frames asked for, as here a processor does it:
-// the others leave the canvas as it was.
+// Notes how loud each sound is. With `draw` at 0 a frame leaves the canvas as it was, until
+// `drawOne` asks for the next.
 const watch = `
-  window.draw = 0;
+  window.draw = 1;
   window.heard = [];
   const decode = BaseAudioContext.prototype.decodeAudioData;
   BaseAudioContext.prototype.decodeAudioData = async function (...args) {
@@ -43,8 +44,9 @@ const watch = `
   }
   const frame = window.requestAnimationFrame.bind(window);
   window.drawOne = () => new Promise((done) => frame(() => {
+    const was = window.draw;
     window.draw = 1;
-    frame(() => frame(() => { window.draw = 0; done(); }));
+    frame(() => frame(() => { window.draw = was; done(); }));
   }));`;
 const errors = [];
 let failed = false;
@@ -128,16 +130,35 @@ try {
     if (pictures) await writeFile(join(pictures, `${name}.png`), Buffer.from(data, 'base64'));
     return data;
   };
-  // Brightness, 0 to 255, near the top of the window and clear of the clouds.
-  const sky = async (name) => {
+  // The colours in a part of the window, each as red, green and blue.
+  const colours = async (x, y, w, h, name) => {
     const data = await shoot(name, true);
     return run(`(async () => {
       const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob());
-      const c = new OffscreenCanvas(1, 1).getContext('2d');
-      c.drawImage(image, -Math.round(image.width / 2), -4);
-      const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
-      return Math.round((r + g + b) / 3);
+      const c = new OffscreenCanvas(${w}, ${h}).getContext('2d');
+      c.drawImage(image, -Math.round(${x} * image.width / innerWidth), -Math.round(${y} * image.height / innerHeight));
+      const { data } = c.getImageData(0, 0, ${w}, ${h});
+      return Array.from({ length: ${w * h} }, (_, i) => [...data.slice(i * 4, i * 4 + 3)]);
     })()`);
+  };
+  const pixel = async (x, y, name) => (await colours(x, y, 1, 1, name))[0];
+  // Brightness, 0 to 255, near the top of the window and clear of the clouds.
+  const sky = async (name) => {
+    const [r, g, b] = await pixel(W / 2, 4, name);
+    return Math.round((r + g + b) / 3);
+  };
+  // Presses the button that makes a picture, and waits for the download.
+  const download = async (button, file) => {
+    const asked = performance.now();
+    await click(button.x, button.y);
+    let png = null;
+    while (!png && performance.now() - asked < 60000) {
+      await wait(100);
+      png = await readFile(join(profile, file)).catch(() => null);
+    }
+    const took = ((performance.now() - asked) / 1000).toFixed(1);
+    if (pictures && png) await writeFile(join(pictures, `web-${file}`), png);
+    expect(`${file} is ready ${took} s later`, png?.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630);
   };
   const expect = (what, ok) => {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${what} (${(performance.now() / 1000).toFixed(0)} s)`);
@@ -158,7 +179,52 @@ try {
   [W, H] = await run('[innerWidth, innerHeight]');
   await wait(300);
   await shoot('web-1-office');
+
+  if (part('terms')) {
+    const tab = await find('tab', 'Terms');
+    await click(tab.x, tab.y);
+    await wait(500);
+    const text = await find('textbox', 'Terms');
+    // The middle of the title bar. Nothing is left there once the paper sags.
+    const bar = [W / 2, (await find('tab', 'Terms')).y];
+    const desk = await pixel(8, H - 8, 'web-t1-read');
+    const paper = await pixel(...bar);
+    const four = await find('button', 'Strike out clause 4');
+    const clause = await colours(four.x + 40, Math.round(four.y) - 10, 200, 20);
+    expect('clause 4 is there to read', clause.filter(([r]) => r < 90).length > 100);
+    await click(four.x, four.y);
+    await wait(2500);
+    const gone = await pixel(...bar, 'web-t2-slack');
+    expect(`without clause 4 the window sags: ${paper} turns to ${gone}`, `${paper}` !== `${desk}` && `${gone}` === `${desk}`);
+
+    // One's own terms, typed over all of theirs.
+    await click(text.x, text.y);
+    const all = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 };
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...all });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...all });
+    await send('Input.insertText', { text: 'The paper is pink. The window shall remain rectangular. This window is 520 points wide. All letters keep to their lines. There is one Agree button. No sheep may enter.' });
+    await wait(4000);
+    const [r, g, b] = await pixel(W / 2, (await find('tab', 'Terms')).y, 'web-t3-pink');
+    expect(`the paper turns as pink as they say: ${r},${g},${b}`, r > 200 && g < r - 40 && b > g);
+
+    const agree = await find('button', 'Agree');
+    await click(agree.x, agree.y);
+    let copy = null;
+    for (let i = 0; i < 50 && !copy; i++) {
+      await wait(100);
+      copy = await find('button', 'Keep a copy');
+    }
+    expect('agreeing stamps it', copy);
+    await wait(700);
+    await shoot('web-t4-agreed');
+    await download(copy, 'terms.png');
+    const general = await find('tab', 'General');
+    await click(general.x, general.y);
+    await wait(500);
+  }
+
   const before = await find('slider', 'Time');
+  await run('window.draw = 0');
   await click(keep.x, keep.y);
   await wait(4500);
   const day = await sky('web-2-out');
@@ -171,7 +237,7 @@ try {
     const sign = await find('button', 'Next field');
     await click(sign.x, sign.y);
     const other = await attach((at) => at.endsWith('#next'));
-    await other.run(`${watch}`);
+    await other.run(`${watch} window.draw = 0;`);
     // Both windows show everyone who is out. Who stands in which goes by the middle.
     const inside = `[...document.querySelectorAll('#a11y-root [role]')].filter((e) => {
       const r = e.getBoundingClientRect();
@@ -276,16 +342,7 @@ try {
     }
     await shoot('web-6-done');
     expect('all eight are home', send_it);
-    const asked = performance.now();
-    await click(send_it.x, send_it.y);
-    let png = null;
-    while (!png && performance.now() - asked < 60000) {
-      await wait(100);
-      png = await readFile(join(profile, 'good-fences.png')).catch(() => null);
-    }
-    const took = ((performance.now() - asked) / 1000).toFixed(1);
-    if (pictures && png) await writeFile(join(pictures, 'web-7-card.png'), png);
-    expect(`the picture to send is ready ${took} s later`, png?.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630);
+    await download(send_it, 'good-fences.png');
 
     const stats = await find('button', 'Stats');
     await click(stats.x, stats.y);

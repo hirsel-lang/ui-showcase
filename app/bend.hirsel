@@ -1,0 +1,54 @@
+// Letters at an angle. The library draws text level, so a turned letter is a drawing of its
+// own, made the first time it is needed.
+
+// Letters are turned to one of this many angles.
+const TURNS: u32 = 64
+
+pub const TAU: f32 = 6.2831855
+
+// A letter turns round this height above its baseline, in ems.
+pub const WAIST: f32 = 0.26
+
+// The drawing of a glyph turned clockwise by `turn`. `wide` is its advance in ems.
+pub fn glyph(
+    mut reg: ui_text.text.FontRegistry,
+    font: u32,
+    glyph: u32,
+    wide: f32,
+    turn: f32,
+) -> u32 {
+    let part = turn / TAU
+    let at = num.whole((part - float.floor(part)) * num.of_u32(TURNS)) % TURNS
+    let id = 0x1000000u32 + ((font & 15) << 26) + (glyph & 0xFFFF) * TURNS + at
+    let known = ui_text.outline.store_lookup(reg.outlines, ui_text.outline.ICON_FONT_ID, id)
+    if option.is_some(known) {
+        return id
+    }
+    let mut curves: List[ui_text.outline.QuadCurve] = list.new()
+    for f in reg.faces {
+        if f.id == font {
+            if let Some(ttf) = f.ttf {
+                let _ = ui_text.ttf.extract_glyph_curves(ttf, glyph, mut curves)
+            }
+        }
+    }
+    let a = TAU * num.of_u32(at) / num.of_u32(TURNS)
+    let (c, s) = (num.cos(a), num.sin(a))
+    let m = wide * 0.5f32
+    let round = fn(x: f32, y: f32) -> (f32, f32) {
+        let (dx, dy) = (x - m, y - WAIST)
+        (m + dx * c + dy * s, WAIST - dx * s + dy * c)
+    }
+    let mut out: List[ui_text.outline.QuadCurve] = list.with_capacity(list.len(curves))
+    for q in curves {
+        let (ax, ay) = round(q.p0x, q.p0y)
+        let (bx, by) = round(q.p1x, q.p1y)
+        let (dx, dy) = round(q.p2x, q.p2y)
+        list.push(
+            mut out,
+            ui_text.outline.QuadCurve(p0x: ax, p0y: ay, p1x: bx, p1y: by, p2x: dx, p2y: dy),
+        )
+    }
+    let _ = ui_text.outline.store_register_icon(mut reg.outlines, id, out)
+    id
+}

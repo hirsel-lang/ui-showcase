@@ -106,6 +106,29 @@ pub fn click_key(mut p: Player, key: u64) -> bool {
     }
 }
 
+// A press of clause `n`'s number, counted from one.
+pub fn strike(mut p: Player, n: u64) -> bool {
+    click_key(mut p, good_fences.play.KEY_CLAUSE + n - 1)
+}
+
+// Puts the cursor in the terms before `text`, or selects it, and types over it.
+pub fn amend(mut p: Player, old: String, new: String) {
+    let at = match string.find(p.st.terms.ed.text, 0, old) {
+        Some(i) => i,
+        None => fail("the terms say \"\(old)\""),
+    }
+    ui_core.root.focus_key(mut p.rr, good_fences.terms.KEY_DOC)
+    frame(mut p)
+    ui_edit.edit.set_selection(mut p.st.terms.ed, at, at + string.byte_len(old))
+    for c in string.as_bytes(new) {
+        ui_core.root.handle_key_event(
+            mut p.rr,
+            KeyDown(codepoint: int.widen(c), key_code: 0, mods: 0),
+        )
+    }
+    frame(mut p)
+}
+
 // Walks the pointer round behind `kind` and pushes it at the gate, as a hand would. Returns
 // whether it went in within `most` frames.
 pub fn herd(mut p: Player, kind: u64, most: u64) -> bool {

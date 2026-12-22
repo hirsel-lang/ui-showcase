@@ -1,0 +1,477 @@
+// What a contract says, read from its text. A clause ends with its line or its sentence, and
+// what is struck out is not there.
+
+pub type Shape: key = Square | Round | Slack
+
+pub type Rules {
+    // Striking a clause out does something.
+    strikes: bool,
+    // How wide the window is. None: as wide as it likes.
+    width: Option[f32],
+    shape: Shape,
+    // The letters keep to their lines.
+    lines: bool,
+    // How big the letters are. None: each has its own idea.
+    size: Option[f32],
+    paper: Option[ui_core.geom.Color],
+    ink: Option[ui_core.geom.Color],
+    buttons: u32,
+    // What it says on them.
+    label: String,
+    // The clause that did nothing, now that it is struck out.
+    restless: Option[Span],
+    // How many sheep may come in.
+    sheep: u32,
+}
+
+pub type Span: codec {
+    from: u64,
+    to: u64,
+}
+
+pub const SHEEP_MAX: u32 = 12
+
+pub const BUTTONS_MAX: u32 = 60
+
+fn nothing_said() -> Rules {
+    Rules(
+        strikes: false,
+        width: None,
+        shape: Slack,
+        lines: false,
+        size: None,
+        paper: None,
+        ink: None,
+        buttons: 0,
+        label: "Agree",
+        restless: None,
+        sheep: 1,
+    )
+}
+
+fn within(spans: List[Span], i: u64) -> bool noalloc {
+    for s in spans {
+        if s.from <= i && i < s.to {
+            return true
+        }
+    }
+    false
+}
+
+// The text in small letters, byte for byte, with a space for all that is not a letter, a digit
+// or a full stop, and for all that is in `gone`.
+fn plain(text: String, gone: List[Span]) -> String {
+    let raw = string.as_bytes(text)
+    let mut out: Bytes = list.with_capacity(list.len(raw))
+    for i in 0 .. list.len(raw) {
+        let b = raw[i]
+        let kept = b == b'\n' || b == b'.' || is_word(b)
+        list.push(
+            mut out,
+            if !kept || (b != b'\n' && within(gone, i)) {
+                b' '
+            } else if b >= b'A' && b <= b'Z' {
+                b + 32
+            } else {
+                b
+            },
+        )
+    }
+    match string.from_utf8(take out) {
+        Ok(take s) => s,
+        Error(_) => "",
+    }
+}
+
+fn is_word(b: u8) -> bool noalloc {
+    (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z') || (b >= b'0' && b <= b'9')
+}
+
+// Where the clause that starts at `at` ends: "12.5" goes on, "12. " does not.
+fn clause_end(low: String, at: u64) -> u64 noalloc {
+    let raw = string.as_bytes(low)
+    let n = list.len(raw)
+    for i in at .. n {
+        if raw[i] == b'\n' {
+            return i
+        }
+        if raw[i] == b'.' && (i + 1 == n || !is_word(raw[i + 1])) {
+            return i
+        }
+    }
+    n
+}
+
+fn words_of(low: String, from: u64, to: u64) -> List[Span] {
+    let raw = string.as_bytes(low)
+    let mut out: List[Span] = list.new()
+    let mut at = from
+    while at < to {
+        if !is_word(raw[at]) {
+            at += 1
+            continue
+        }
+        let start = at
+        while at < to && (is_word(raw[at]) || raw[at] == b'.') {
+            at += 1
+        }
+        list.push(mut out, Span(from: start, to: at))
+    }
+    out
+}
+
+type Clause {
+    low: String,
+    words: List[Span],
+}
+
+fn word(c: Clause, i: u64) -> View[String] in c noalloc {
+    string.slice(c.low, c.words[i].from, c.words[i].to)
+}
+
+fn has(c: Clause, any: List[String]) -> bool {
+    for i in 0 .. list.len(c.words) {
+        for w in any {
+            if word(c, i) == w {
+                return true
+            }
+        }
+    }
+    false
+}
+
+// "No", or the end of "isn't".
+fn denied(c: Clause) -> bool {
+    has(c, ["no", "not", "never", "none", "without", "cannot", "nor", "t"])
+}
+
+fn digits(w: String) -> Option[f32] noalloc {
+    let mut whole = 0.0f32
+    let mut part = 0.0f32
+    let mut scale = 1.0f32
+    let mut past = false
+    for b in string.as_bytes(w) {
+        if b == b'.' && !past {
+            past = true
+        } else if b >= b'0' && b <= b'9' {
+            let d: f32 = float.from_int(b - b'0')
+            if past {
+                scale *= 0.1f32
+                part += d * scale
+            } else {
+                whole = num.lo(whole * 10.0f32 + d, 1000000.0f32)
+            }
+        } else {
+            return None
+        }
+    }
+    Some(whole + part)
+}
+
+const SMALL: Inline[
+    String,
+    20,
+] = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+]
+
+const TENS: Inline[
+    String,
+    8,
+] = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+fn spelt(w: String) -> Option[f32] noalloc {
+    for i in 0u64 .. 20 {
+        if w == SMALL[i] {
+            return Some(num.of_u64(i))
+        }
+    }
+    for i in 0u64 .. 8 {
+        if w == TENS[i] {
+            return Some(num.of_u64(i) * 10.0f32 + 20.0f32)
+        }
+    }
+    None
+}
+
+// The first number in the clause: "520", "1,200", "five hundred and twenty", "a dozen".
+fn number(c: Clause) -> Option[f32] {
+    let mut total = 0.0f32
+    let mut now = 0.0f32
+    let mut any = false
+    let mut figures = false
+    for i in 0 .. list.len(c.words) {
+        let w = word(c, i)
+        if let Some(d) = digits(w) {
+            now = if figures {
+                now * 1000.0f32 + d
+            } else {
+                now + d
+            }
+            figures = true
+            any = true
+            continue
+        }
+        figures = false
+        if let Some(n) = spelt(w) {
+            now += n
+            any = true
+        } else if w == "hundred" || w == "dozen" {
+            let by = if w == "dozen" {
+                12.0f32
+            } else {
+                100.0f32
+            }
+            now = if any {
+                now * by
+            } else {
+                by
+            }
+            any = true
+        } else if w == "thousand" {
+            total += if any {
+                now * 1000.0f32
+            } else {
+                1000.0f32
+            }
+            now = 0.0f32
+            any = true
+        } else if any && w != "and" {
+            break
+        }
+    }
+    if any {
+        Some(total + now)
+    } else {
+        None
+    }
+}
+
+const NAMES: Inline[
+    (String, u32),
+    20,
+] = [
+    ("white", 0xFFFEF9),
+    ("black", 0x192522),
+    ("red", 0xD74A31),
+    ("orange", 0xE58A2B),
+    ("yellow", 0xF2D04B),
+    ("green", 0x2F7D57),
+    ("blue", 0x2F62A8),
+    ("purple", 0x6E4A9E),
+    ("violet", 0x6E4A9E),
+    ("pink", 0xF1A7B9),
+    ("brown", 0x7A5233),
+    ("grey", 0x8C958F),
+    ("gray", 0x8C958F),
+    ("cream", 0xF6EFD9),
+    ("gold", 0xC9971F),
+    ("silver", 0xC5CBC8),
+    ("navy", 0x1F2F5C),
+    ("teal", 0x2A8C8A),
+    ("beige", 0xEADFC8),
+    ("crimson", 0xA8243B),
+]
+
+pub fn hue(name: String) -> Option[ui_core.geom.Color] {
+    for i in 0u64 .. 20 {
+        if NAMES[i].0 == name {
+            return Some(ui_core.geom.hex(NAMES[i].1))
+        }
+    }
+    None
+}
+
+fn colours(mut r: Rules, c: Clause) {
+    // "Black ink" and "the ink is black" both work.
+    let mut waiting: Option[ui_core.geom.Color] = None
+    let (mut paper, mut ink) = (false, false)
+    let mut turned = false
+    for i in 0 .. list.len(c.words) {
+        let w = word(c, i)
+        if w == "not" || w == "never" {
+            turned = true
+        } else if w == "paper" {
+            if option.is_some(waiting) {
+                r.paper = waiting
+                waiting = None
+            } else {
+                paper = true
+            }
+        } else if w == "ink" {
+            if option.is_some(waiting) {
+                r.ink = waiting
+                waiting = None
+            } else {
+                ink = true
+            }
+        } else if let Some(named) = hue(w) {
+            let color = if !turned {
+                named
+            } else if w == "black" {
+                ui_core.geom.hex(NAMES[0].1)
+            } else {
+                ui_core.geom.hex(NAMES[1].1)
+            }
+            turned = false
+            if !paper && !ink {
+                waiting = Some(color)
+            }
+            if paper {
+                r.paper = Some(color)
+            }
+            if ink {
+                r.ink = Some(color)
+            }
+            paper = false
+            ink = false
+        }
+    }
+}
+
+// What the word before "button" is, as it is written.
+fn label_of(c: Clause, text: String) -> String {
+    for i in 1 .. list.len(c.words) {
+        if word(c, i) == "button" || word(c, i) == "buttons" {
+            let w = word(c, i - 1)
+            let common = has_word(["a", "an", "the", "no", "more", "many", "of", "this"], w)
+            if common || option.is_some(spelt(w)) || option.is_some(digits(w)) || w == "dozen" {
+                return "Agree"
+            }
+            return string.from(string.slice(text, c.words[i - 1].from, c.words[i - 1].to))
+        }
+    }
+    "Agree"
+}
+
+fn has_word(any: List[String], w: String) -> bool noalloc {
+    for x in any {
+        if x == w {
+            return true
+        }
+    }
+    false
+}
+
+fn apply(mut r: Rules, c: Clause, text: String) {
+    let no = denied(c)
+    let n = number(c)
+    // "It no longer applies" is what a strike does, not a refusal of it.
+    let refused = has(c, ["not", "never", "cannot", "without", "t"]) || (no && word(c, 0) == "no")
+    if has(c, ["strike", "striking", "struck"]) && !refused {
+        r.strikes = true
+    }
+    if has(c, ["wide", "width"]) && !no {
+        r.width = n
+    }
+    if !no && has(c, ["rectangular", "rectangle", "square", "straight", "flat"]) {
+        r.shape = Square
+    } else if !no && has(c, ["round", "circular", "circle", "oval", "curved"]) {
+        r.shape = Round
+    }
+    if !no
+        && has(c, ["letter", "letters"])
+        && has(c, ["line", "lines", "keep", "stay", "place", "still"]) {
+        r.lines = true
+    }
+    if !no && has(c, ["type", "font", "text"]) && option.is_some(n) {
+        r.size = n
+    }
+    if has(c, ["paper", "ink"]) {
+        colours(mut r, c)
+    }
+    if has(c, ["button", "buttons"]) {
+        let some = if has(c, ["buttons"]) {
+            3.0f32
+        } else {
+            1.0f32
+        }
+        let count = match n {
+            Some(k) => k,
+            None => if no {
+                0.0f32
+            } else {
+                some
+            },
+        }
+        r.buttons = num.whole(num.lo(count, num.of_u32(BUTTONS_MAX)))
+        r.label = label_of(c, text)
+    }
+    if has(c, ["sheep", "ram", "rams", "lamb", "lambs", "flock"]) {
+        let count = match n {
+            Some(k) => k,
+            None => if no {
+                0.0f32
+            } else {
+                3.0f32
+            },
+        }
+        r.sheep = num.whole(num.lo(count, num.of_u32(SHEEP_MAX)))
+    }
+}
+
+fn each(low: String, visit: scoped fn(u64, u64)) {
+    let n = string.byte_len(low)
+    let mut at = 0u64
+    while at < n {
+        let end = clause_end(low, at)
+        visit(at, end)
+        at = end + 1
+    }
+}
+
+fn gather(text: String, gone: List[Span]) -> Rules {
+    let low = plain(text, gone)
+    let mut r = nothing_said()
+    each(
+        low,
+        fn(a: u64, b: u64) {
+            let c = Clause(low: string.from(low), words: words_of(low, a, b))
+            apply(mut r, c, text)
+        },
+    )
+    r
+}
+
+// `struck` are the bytes with a line through them. Whether that counts is itself a clause.
+pub fn read(text: String, struck: List[Span]) -> Rules {
+    let mut r = gather(text, struck)
+    if !r.strikes {
+        // A clause that says so and is struck out takes every other strike with it.
+        r = gather(text, list.new())
+        r.strikes = false
+        return r
+    }
+    let all = plain(text, list.new())
+    let left = plain(text, struck)
+    each(
+        all,
+        fn(a: u64, b: u64) {
+            let c = Clause(low: string.from(all), words: words_of(all, a, b))
+            let now = Clause(low: string.from(left), words: words_of(left, a, b))
+            if has(c, ["nothing"]) && !has(now, ["nothing"]) {
+                r.restless = Some(Span(from: a, to: b))
+            }
+        },
+    )
+    r
+}

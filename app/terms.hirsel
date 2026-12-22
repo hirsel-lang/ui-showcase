@@ -1,0 +1,1580 @@
+// An agreement that is in force: the window it is shown in is whatever its text still says.
+// Lengths are in points. The paper hangs from `x`, `y`; a letter's place is from the top left
+// of the part with the text, before the sag.
+
+pub const COPY: String =
+    "Strike out any clause and it no longer applies.\nThe paper is white and the ink is black.\nThis window is 520 points wide.\nThe window shall remain rectangular.\nAll letters keep to their lines.\nThe type is 15 points.\nThere is one Agree button.\nThis clause does nothing.\nNo sheep may enter this agreement."
+
+// The clause the cursor starts in, so the first press of "Strike out" does something.
+const FIRST: String = "rectangular"
+
+pub const TITLE: f32 = 44.0
+
+const FOOT: f32 = 92.0
+
+pub const MOST: u64 = 3000
+
+const FALL: f32 = 1500.0
+
+const COL: f32 = 4.0
+
+// `Here` is a press on the text itself: what it does depends on where.
+pub type Msg: codec = Here | Strike | Clause(u64) | Undo | Agree | Copy | Another
+
+pub type Note: key =
+    Read
+    | NoStrikes
+    | Slack
+    | Rounded
+    | Squared
+    | Unbound
+    | Bound
+    | EachItsOwn
+    | Resized
+    | AsWide
+    | Measured
+    | NoButton
+    | Buttons
+    | Something
+    | Entered
+    | Barred
+    | NoPaper
+    | Coloured
+    | Void
+    | Restored
+    | Changed
+    | Eaten
+    | Unread
+    | Amended
+    | Nowhere
+
+pub type Letter {
+    glyph: u32,
+    font: u32,
+    // A space takes room and no ink.
+    drawn: bool,
+    byte: u64,
+    line: u64,
+    wide: f32,
+    // Where the layout has it: its left edge and its baseline.
+    home_x: f32,
+    home_y: f32,
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    turn: f32,
+    spin: f32,
+    // Out of its line, once `wait` is over.
+    loose: bool,
+    wait: f32,
+    big: f32,
+    // The size it takes when nobody tells it one.
+    own: f32,
+    struck: bool,
+    // Seconds until the pen gets to it.
+    pen: f32,
+    hop: f32,
+}
+
+pub type Sheep {
+    x: f32,
+    y: f32,
+    left: bool,
+    gait: f32,
+    // Seconds until the next bite, or until it dares again.
+    chew: f32,
+    shy: f32,
+    leaving: bool,
+}
+
+pub type Stamp {
+    t: f32,
+    amended: bool,
+}
+
+pub type Input =
+    Key(codepoint: u32, code: u32, mods: u32)
+    | Press(x: f32, y: f32, extend: bool, first: bool)
+    | Paste(String)
+
+pub type Heard = Scratch | Munch(u32) | Thud | Patter(f32)
+
+pub type Terms {
+    ed: ui_edit.edit.TextEdit,
+    lay: ui_text.text.TextLayout,
+    // How far each line is moved down to leave room between the clauses.
+    lift: List[f32],
+    rules: rules.Rules,
+    letters: List[Letter],
+    // The text the letters spell.
+    spelt: String,
+    seen: u64,
+    seen_strikes: List[rules.Span],
+    laid_w: f32,
+    laid_size: f32,
+    laid_font: u32,
+    // What the last change of size did to the letters.
+    grown: f32,
+    doc_h: f32,
+    // The window as it is now.
+    vw: f32,
+    vh: f32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    // How much of the height is not the agreement but what to do with it.
+    foot: f32,
+    droop: f32,
+    droop_v: f32,
+    round: f32,
+    paper: ui_core.geom.Color,
+    ink: ui_core.geom.Color,
+    scroll: f32,
+    // How many buttons are up.
+    buttons: f32,
+    note: Note,
+    t: f32,
+    sheep: List[Sheep],
+    // The sheep's bites are one step to undo.
+    grazing: bool,
+    peace: f32,
+    stamp: Option[Stamp],
+    inbox: List[Input],
+    heard: List[Heard],
+    patter: f32,
+    focused: bool,
+    drag_words: bool,
+    drag_lo: u64,
+    drag_hi: u64,
+    // Since the heap was last stirred.
+    stirred: f32,
+    mouse_x: f32,
+    mouse_y: f32,
+    // Since the pointer last moved.
+    pointed: f32,
+    still: bool,
+}
+
+fn bare() -> ui_text.text.TextLayout {
+    ui_text.text.TextLayout(
+        glyphs: list.new(),
+        lines: list.new(),
+        stops: list.new(),
+        underlines: list.new(),
+        strikes: list.new(),
+        fills: list.new(),
+        width: 0.0f32,
+        height: 0.0f32,
+        limit: 0.0f32,
+    )
+}
+
+fn fresh() -> ui_edit.edit.TextEdit {
+    let mut ed = ui_edit.edit.new_rich(string.from(COPY))
+    ed.max_len = Some(MOST)
+    let at = option.unwrap_or(string.find(COPY, 0, FIRST), 0u64)
+    ui_edit.edit.set_cursor(mut ed, at, false)
+    ed
+}
+
+pub fn terms_new() -> Terms {
+    let r = rules.read(COPY, list.new())
+    let paper = option.unwrap_or(r.paper, ui_core.geom.hex(0xFFFFFF))
+    let ink = option.unwrap_or(r.ink, ui_core.geom.hex(0x000000))
+    Terms(
+        ed: fresh(),
+        lay: bare(),
+        lift: list.new(),
+        rules: take r,
+        letters: list.new(),
+        spelt: "",
+        seen: 0,
+        seen_strikes: list.new(),
+        laid_w: 0.0f32,
+        laid_size: 0.0f32,
+        laid_font: 0,
+        grown: 1.0f32,
+        doc_h: 0.0f32,
+        vw: 0.0f32,
+        vh: 0.0f32,
+        x: 0.0f32,
+        y: 0.0f32,
+        w: 0.0f32,
+        h: 0.0f32,
+        foot: FOOT,
+        droop: 0.0f32,
+        droop_v: 0.0f32,
+        round: 4.0f32,
+        paper: paper,
+        ink: ink,
+        scroll: 0.0f32,
+        buttons: 1.0f32,
+        note: Read,
+        t: 0.0f32,
+        sheep: list.new(),
+        grazing: false,
+        peace: 0.0f32,
+        stamp: None,
+        inbox: list.new(),
+        heard: list.new(),
+        patter: 0.0f32,
+        focused: false,
+        drag_words: false,
+        drag_lo: 0,
+        drag_hi: 0,
+        stirred: 99.0f32,
+        mouse_x: -999.0f32,
+        mouse_y: -999.0f32,
+        pointed: 99.0f32,
+        still: false,
+    )
+}
+
+// ---- the paper ----------------------------------------------------------------
+
+// How far down the sag has taken the paper `x` from its left edge.
+pub fn sag(t: Terms, x: f32) -> f32 noalloc {
+    let u = num.unit(x / num.hi(t.w, 1.0f32))
+    t.droop * 4.0f32 * u * (1.0f32 - u)
+}
+
+fn slope(t: Terms, x: f32) -> f32 noalloc {
+    let w = num.hi(t.w, 1.0f32)
+    let u = num.unit(x / w)
+    t.droop * 4.0f32 * (1.0f32 - 2.0f32 * u) / w
+}
+
+pub fn sags(t: Terms) -> bool noalloc {
+    num.gt(float.abs(t.droop), 0.4f32)
+}
+
+fn roomy(w: f32) -> bool noalloc {
+    !num.lt(w, 430.0f32)
+}
+
+pub fn margin(w: f32) -> f32 noalloc {
+    if roomy(w) {
+        58.0f32
+    } else {
+        44.0f32
+    }
+}
+
+fn right_of(w: f32) -> f32 noalloc {
+    if roomy(w) {
+        30.0f32
+    } else {
+        16.0f32
+    }
+}
+
+const ABOVE: f32 = 16.0
+
+const BELOW: f32 = 18.0
+
+// How big the letters are laid out. Without a rule each is drawn in a size of its own.
+pub fn size_of(t: Terms) -> f32 noalloc {
+    match t.rules.size {
+        Some(s) => num.clamp(s, 6.0f32, 64.0f32),
+        None => 15.0f32,
+    }
+}
+
+fn wide_goal(t: Terms) -> f32 noalloc {
+    let most = t.vw - 24.0f32
+    match t.rules.width {
+        Some(w) => num.clamp(w, num.lo(230.0f32, most), most),
+        None => num.hi(t.vw - 8.0f32, 100.0f32),
+    }
+}
+
+fn high_goal(t: Terms) -> f32 noalloc {
+    TITLE + t.doc_h + t.foot
+}
+
+pub fn droop_goal(t: Terms) -> f32 noalloc {
+    if t.rules.shape == Slack {
+        num.clamp(wide_goal(t) * 0.17f32, 50.0f32, 150.0f32)
+    } else {
+        0.0f32
+    }
+}
+
+fn round_goal(t: Terms) -> f32 noalloc {
+    if t.rules.shape == Round {
+        num.lo(wide_goal(t), high_goal(t)) * 0.5f32
+    } else {
+        4.0f32
+    }
+}
+
+// The most the paper can be pushed up to read what is below the window's edge.
+fn scroll_most(t: Terms) -> f32 noalloc {
+    num.hi(high_goal(t) + droop_goal(t) + 74.0f32 - t.vh, 0.0f32)
+}
+
+// Where the paper lies when nothing moves or scrolls it.
+pub fn at_rest(t: Terms) -> ui_core.geom.Rect noalloc {
+    let w = wide_goal(t)
+    ui_core.geom.rect((t.vw - w) * 0.5f32, top_goal(t) + t.scroll, w, high_goal(t))
+}
+
+fn top_goal(t: Terms) -> f32 noalloc {
+    let spare = t.vh - high_goal(t) - droop_goal(t)
+    // A narrow window has the panel above the paper.
+    let least = if num.lt(t.vw, 760.0f32) {
+        62.0f32
+    } else {
+        12.0f32
+    }
+    num.hi(spare * 0.5f32, least) - t.scroll
+}
+
+pub fn struck(ed: ui_edit.edit.TextEdit) -> List[rules.Span] {
+    let mut out: List[rules.Span] = list.new()
+    for m in ed.marks {
+        if m.mark == MkStrike {
+            list.push(mut out, rules.Span(from: m.start, to: m.end))
+        }
+    }
+    out
+}
+
+fn in_spans(spans: List[rules.Span], i: u64) -> bool noalloc {
+    for s in spans {
+        if s.from <= i && i < s.to {
+            return true
+        }
+    }
+    false
+}
+
+fn same_spans(a: List[rules.Span], b: List[rules.Span]) -> bool noalloc {
+    if list.len(a) != list.len(b) {
+        return false
+    }
+    for i in 0 .. list.len(a) {
+        if a[i].from != b[i].from || a[i].to != b[i].to {
+            return false
+        }
+    }
+    true
+}
+
+// ---- from text to letters -----------------------------------------------------
+
+fn common_start(a: String, b: String) -> u64 noalloc {
+    let x = string.as_bytes(a)
+    let y = string.as_bytes(b)
+    let n = std.order.min(list.len(x), list.len(y))
+    for i in 0 .. n {
+        if x[i] != y[i] {
+            return i
+        }
+    }
+    n
+}
+
+fn common_end(a: String, b: String, past: u64) -> u64 noalloc {
+    let x = string.as_bytes(a)
+    let y = string.as_bytes(b)
+    let (n, m) = (list.len(x), list.len(y))
+    let most = std.order.min(n, m) - past
+    for i in 0 .. most {
+        if x[n - 1 - i] != y[m - 1 - i] {
+            return i
+        }
+    }
+    most
+}
+
+fn lay_out(mut t: Terms, mut reg: ui_text.text.FontRegistry, font: u32) {
+    let size = size_of(t)
+    let w = wide_goal(t)
+    let spans: List[
+        ui_text.text.StyledSpan,
+    ] = [
+        ui_text.text.StyledSpan(
+            text: string.from(t.ed.text),
+            font_id: font,
+            size_px: size,
+            brush_index: 0,
+            underline: false,
+            strike: false,
+            fill: false,
+        ),
+    ]
+    t
+        .lay = ui_text.text.layout_rich_text(
+        mut reg,
+        spans,
+        Some(num.hi(w - margin(w) - right_of(w), 60.0f32)),
+        Some(float.round(size * 1.5f32)),
+    )
+    let gap = float.round(size * 0.55f32)
+    let mut down = ABOVE
+    list.clear(mut t.lift)
+    for i in 0 .. list.len(t.lay.lines) {
+        if i > 0 && !t.lay.lines[i - 1].soft {
+            down += gap
+        }
+        list.push(mut t.lift, down)
+    }
+    let least = 150.0f32
+    t.doc_h = num.hi(t.lay.height + down + BELOW, least)
+    t.grown = if num.gt(t.laid_size, 0.0f32) {
+        t.laid_size / size
+    } else {
+        1.0f32
+    }
+    t.laid_w = w
+    t.laid_size = size
+    t.laid_font = font
+}
+
+fn letters_of(t: Terms) -> List[Letter] {
+    let raw = string.as_bytes(t.ed.text)
+    let left = margin(wide_goal(t))
+    let mut out: List[Letter] = list.with_capacity(list.len(t.lay.glyphs))
+    for i in 0 .. list.len(t.lay.lines) {
+        let ln = t.lay.lines[i]
+        let from: u64 = int.widen(ln.glyph_start)
+        let n: u64 = int.widen(ln.glyph_count)
+        for j in from .. from + n {
+            let g = t.lay.glyphs[j]
+            let at: u64 = int.widen(g.byte_index)
+            let ch = if at < list.len(raw) {
+                raw[at]
+            } else {
+                b' '
+            }
+            let x = g.x + left
+            let y = ln.baseline_y + t.lift[i]
+            list.push(
+                mut out,
+                Letter(
+                    glyph: g.glyph_id,
+                    font: g.font_id,
+                    drawn: ch != b' ' && ch != b'\n' && ch != b'\t',
+                    byte: at,
+                    line: i,
+                    wide: g.advance,
+                    home_x: x,
+                    home_y: y,
+                    x: x,
+                    y: y,
+                    vx: 0.0f32,
+                    vy: 0.0f32,
+                    turn: 0.0f32,
+                    spin: 0.0f32,
+                    loose: false,
+                    wait: 0.0f32,
+                    big: 1.0f32,
+                    own: own_size(i * 97 + j + t.ed.revision * 31),
+                    struck: false,
+                    pen: 0.0f32,
+                    hop: 0.0f32,
+                ),
+            )
+        }
+    }
+    out
+}
+
+// Gives every letter of the text its place, and keeps the ones that were there already where
+// they are, on their way to it.
+fn set_letters(mut t: Terms) {
+    let mut now = letters_of(t)
+    let was = replace(mut t.letters, list.new())
+    let same = common_start(t.spelt, t.ed.text)
+    let tail = common_end(t.spelt, t.ed.text, same)
+    let (n0, n1) = (string.byte_len(t.spelt), string.byte_len(t.ed.text))
+    let mut j = 0u64
+    for i in 0 .. list.len(now) {
+        let b = now[i].byte
+        // The byte it had.
+        let had = if b < same {
+            b
+        } else if b >= n1 - tail {
+            b + n0 - n1
+        } else {
+            continue
+        }
+        while j < list.len(was) && was[j].byte < had {
+            j += 1
+        }
+        if j < list.len(was) && was[j].byte == had {
+            let o = was[j]
+            let mut l = now[i]
+            l.x = o.x
+            l.y = o.y
+            l.vx = o.vx
+            l.vy = o.vy
+            l.turn = o.turn
+            l.spin = o.spin
+            l.loose = o.loose
+            l.wait = o.wait
+            l.big = o.big * t.grown
+            l.own = o.own
+            l.struck = o.struck
+            l.pen = o.pen
+            l.hop = o.hop
+            now[i] = l
+        }
+    }
+    t.letters = take now
+    if !option.is_some(t.rules.size) {
+        jostle(mut t)
+    }
+    t.spelt = string.from(t.ed.text)
+}
+
+// Letters of all sizes share out the line they are on.
+fn jostle(mut t: Terms) noalloc {
+    let n = list.len(t.letters)
+    let mut i = 0u64
+    while i < n {
+        let line = t.letters[i].line
+        let start = t.letters[i].home_x
+        let (mut is, mut wants) = (0.0f32, 0.0f32)
+        let mut j = i
+        while j < n && t.letters[j].line == line {
+            is += t.letters[j].wide
+            wants += t.letters[j].wide * t.letters[j].own
+            j += 1
+        }
+        let k = is / num.hi(wants, 0.01f32)
+        let mut x = start
+        while i < j {
+            let room = t.letters[i].wide * t.letters[i].own * k
+            t.letters[i].home_x = x + (room - t.letters[i].wide) * 0.5f32
+            x += room
+            i += 1
+        }
+    }
+}
+
+// Lets the letters know what the rules now are.
+fn oblige(mut t: Terms) {
+    let spans = struck(t.ed)
+    let mut order = 0.0f32
+    let mut cut = false
+    for i in 0 .. list.len(t.letters) {
+        let mut l = t.letters[i]
+        let is = in_spans(spans, l.byte)
+        if is && !l.struck {
+            l.pen = order * 0.011f32
+            order += 1.0f32
+            cut = true
+        }
+        l.struck = is
+        if t.rules.lines && l.loose {
+            l.loose = false
+            l.vx = 0.0f32
+            l.vy = 0.0f32
+            // The short way back round.
+            l.turn -= float.round(l.turn / bend.TAU) * bend.TAU
+        } else if !t.rules.lines && !l.loose {
+            l.loose = true
+            l.wait = if t.still {
+                0.0f32
+            } else {
+                0.1f32 + 1.3f32 * num.pick(i, 501)
+            }
+            l.vx = 60.0f32 * (num.pick(i, 502) - 0.5f32)
+            l.spin = 7.0f32 * (num.pick(i, 503) - 0.5f32)
+            t.stirred = 0.0f32
+        }
+        t.letters[i] = l
+    }
+    if cut {
+        list.push(mut t.heard, Scratch)
+    }
+    t.seen_strikes = take spans
+}
+
+fn same_color(a: Option[ui_core.geom.Color], b: Option[ui_core.geom.Color]) -> bool noalloc {
+    match (a, b) {
+        (Some(x), Some(y)) => float.eq(x.r, y.r) && float.eq(x.g, y.g) && float.eq(x.b, y.b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn same_size(a: Option[f32], b: Option[f32]) -> bool noalloc {
+    match (a, b) {
+        (Some(x), Some(y)) => float.eq(x, y),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+// What to say about a change of the rules. The oddest thing wins.
+fn remark(a: rules.Rules, b: rules.Rules) -> Option[Note] noalloc {
+    if a.strikes != b.strikes {
+        return Some(
+            if b.strikes {
+                Restored
+            } else {
+                NoStrikes
+            },
+        )
+    }
+    if a.shape != b.shape {
+        return Some(
+            match b.shape {
+                Slack => Slack,
+                Round => Rounded,
+                Square => Squared,
+            },
+        )
+    }
+    if a.lines != b.lines {
+        return Some(
+            if b.lines {
+                Bound
+            } else {
+                Unbound
+            },
+        )
+    }
+    if a.sheep != b.sheep {
+        return Some(
+            if b.sheep == 0 {
+                Barred
+            } else {
+                Entered
+            },
+        )
+    }
+    if a.buttons != b.buttons || a.label != b.label {
+        return Some(
+            if b.buttons == 0 {
+                NoButton
+            } else {
+                Buttons
+            },
+        )
+    }
+    if !same_size(a.size, b.size) {
+        return Some(
+            if option.is_some(b.size) {
+                Resized
+            } else {
+                EachItsOwn
+            },
+        )
+    }
+    if !same_size(a.width, b.width) {
+        return Some(
+            if option.is_some(b.width) {
+                Measured
+            } else {
+                AsWide
+            },
+        )
+    }
+    if !same_color(a.paper, b.paper) || !same_color(a.ink, b.ink) {
+        return Some(
+            if option.is_some(b.paper) {
+                Coloured
+            } else {
+                NoPaper
+            },
+        )
+    }
+    if option.is_some(a.restless) != option.is_some(b.restless) {
+        return Some(
+            if option.is_some(b.restless) {
+                Something
+            } else {
+                Restored
+            },
+        )
+    }
+    None
+}
+
+// Brings everything that follows from the text up to date with it.
+fn settle(mut t: Terms, mut reg: ui_text.text.FontRegistry, font: u32) {
+    let spans = struck(t.ed)
+    let edited = t.seen != t.ed.revision || !same_spans(spans, t.seen_strikes)
+    if edited {
+        let next = rules.read(t.ed.text, spans)
+        let said = remark(t.rules, next)
+        if let Some(n) = said {
+            // The sheep takes clauses out a word at a time: not every word is news.
+            if !t.grazing || (n != Restored && n != NoStrikes) {
+                t.note = n
+            }
+        }
+        if t.rules.sheep == 0 && next.sheep > 0 {
+            t.peace = 0.7f32
+        }
+        t.rules = take next
+        t.seen = t.ed.revision
+        if let Some(_) = replace(mut t.stamp, None) {
+            if !option.is_some(said) {
+                t.note = Changed
+            }
+        }
+        if string.is_empty(string.trim(t.ed.text)) {
+            t.note = if t.grazing {
+                Eaten
+            } else {
+                Void
+            }
+        }
+    }
+    let fits = float.eq(t.laid_w, wide_goal(t))
+        && float.eq(t.laid_size, size_of(t))
+        && t.laid_font == font
+    if edited || !fits || list.len(t.lay.lines) == 0 {
+        lay_out(mut t, mut reg, font)
+        set_letters(mut t)
+        oblige(mut t)
+        t.scroll = num.clamp(t.scroll, 0.0f32, scroll_most(t))
+    }
+}
+
+// ---- what people do -----------------------------------------------------------
+
+// The end of the sheep's step: what follows is someone else's doing, and sheep have the manners
+// to wait until they are done.
+fn hands_on(mut t: Terms) noalloc {
+    t.peace = 1.6f32
+    if t.grazing {
+        ui_edit.edit.group_end(mut t.ed)
+        t.grazing = false
+    }
+}
+
+fn is_struck(ed: ui_edit.edit.TextEdit, a: u64, b: u64) -> bool {
+    let spans = struck(ed)
+    let raw = string.as_bytes(ed.text)
+    for i in a .. b {
+        if raw[i] != b' ' && raw[i] != b'\n' && !in_spans(spans, i) {
+            return false
+        }
+    }
+    true
+}
+
+fn strike(mut t: Terms, a: u64, b: u64) {
+    if a >= b {
+        t.note = Nowhere
+        return
+    }
+    hands_on(mut t)
+    let _ = if is_struck(t.ed, a, b) {
+        ui_edit.rich.remove_mark(mut t.ed, a, b, MkStrike)
+    } else {
+        ui_edit.rich.set_mark(mut t.ed, a, b, MkStrike)
+    }
+}
+
+pub fn clauses(t: Terms) -> u64 noalloc {
+    ui_edit.edit.line_count(t.ed)
+}
+
+// The clause the cursor is in.
+pub fn current(t: Terms) -> u64 noalloc {
+    ui_edit.edit.line_of(t.ed, t.ed.focus)
+}
+
+pub fn has_words(t: Terms, clause: u64) -> bool noalloc {
+    ui_edit.edit.line_start(t.ed, clause) < ui_edit.edit.line_end(t.ed, clause)
+}
+
+pub fn update(mut t: Terms, msg: Msg) {
+    match msg {
+        Strike => {
+            let (a, b) = if ui_edit.edit.has_selection(t.ed) {
+                ui_edit.edit.selection(t.ed)
+            } else {
+                let line = current(t)
+                (ui_edit.edit.line_start(t.ed, line), ui_edit.edit.line_end(t.ed, line))
+            }
+            strike(mut t, a, b)
+        },
+        Clause(i) => {
+            if i < clauses(t) {
+                let a = ui_edit.edit.line_start(t.ed, i)
+                let b = ui_edit.edit.line_end(t.ed, i)
+                strike(mut t, a, b)
+            }
+        },
+        Undo => {
+            hands_on(mut t)
+            let _ = ui_edit.edit.undo(mut t.ed)
+        },
+        Agree => {
+            let amended = t.ed.text != COPY || list.len(struck(t.ed)) > 0
+            t.stamp = Some(Stamp(t: 0.0f32, amended: amended))
+            t.note = if amended {
+                Amended
+            } else {
+                Unread
+            }
+            list.push(mut t.heard, Thud)
+        },
+        Here => {},
+        Copy => {},
+        Another => {
+            hands_on(mut t)
+            ui_edit.edit.group_begin(mut t.ed)
+            let n = string.byte_len(t.ed.text)
+            let _ = ui_edit.edit.replace_range(mut t.ed, 0, n, COPY, EkOther)
+            let all = string.byte_len(COPY)
+            let _ = ui_edit.rich.remove_mark(mut t.ed, 0, all, MkStrike)
+            ui_edit.edit.group_end(mut t.ed)
+            let at = option.unwrap_or(string.find(COPY, 0, FIRST), 0u64)
+            ui_edit.edit.set_cursor(mut t.ed, at, false)
+            t.stamp = None
+            t.note = Read
+            t.scroll = 0.0f32
+        },
+    }
+}
+
+// The place in the text under a point of the screen.
+fn place(t: Terms, x: f32, y: f32) -> (u64, ui_text.text.Affinity) noalloc {
+    let px = x - t.x
+    let py = y - t.y - TITLE - sag(t, px)
+    let n = list.len(t.lay.lines)
+    let mut line = 0u64
+    while line + 1 < n
+        && !num.lt(py, t.lift[line + 1] + num.of_u64(line + 1) * t.lay.lines[line].height) {
+        line += 1
+    }
+    let row = if n == 0 {
+        0.0f32
+    } else {
+        (num.of_u64(line) + 0.5f32) * t.lay.lines[line].height
+    }
+    ui_edit.edit.hit(t.ed, t.lay, px - margin(t.laid_w), row)
+}
+
+fn pressed(mut t: Terms, x: f32, y: f32, extend: bool, clicks: u32) {
+    let (pos, affinity) = place(t, x, y)
+    if clicks >= 3 {
+        let line = ui_edit.edit.line_of(t.ed, pos)
+        let a = ui_edit.edit.line_start(t.ed, line)
+        let b = ui_edit.edit.line_end(t.ed, line)
+        ui_edit.edit.set_selection(mut t.ed, a, b)
+    } else if clicks == 2 {
+        ui_edit.edit.select_word_at(mut t.ed, pos)
+    } else {
+        ui_edit.edit.set_cursor_at(mut t.ed, pos, affinity, extend)
+    }
+    t.drag_words = clicks >= 2
+    let (lo, hi) = ui_edit.edit.selection(t.ed)
+    t.drag_lo = lo
+    t.drag_hi = hi
+}
+
+fn dragged(mut t: Terms, x: f32, y: f32) {
+    let (pos, affinity) = place(t, x, y)
+    if !t.drag_words {
+        ui_edit.edit.set_cursor_at(mut t.ed, pos, affinity, true)
+        return
+    }
+    let (a, b) = ui_edit.edit.word_range_at(t.ed, pos)
+    let (lo, hi) = (t.drag_lo, t.drag_hi)
+    if a < lo {
+        ui_edit.edit.set_selection(mut t.ed, hi, a)
+    } else {
+        ui_edit.edit.set_selection(mut t.ed, lo, std.order.max(hi, b))
+    }
+}
+
+pub type Wants {
+    copied: Option[String],
+    paste: bool,
+    strike: bool,
+}
+
+fn typed(mut t: Terms, codepoint: u32, code: u32, mods: u32) -> Wants {
+    let command = (mods & (ui_edit.keys.MOD_CTRL | ui_edit.keys.MOD_META)) != 0
+    if command && (codepoint == 90 || codepoint == 122 || code == 90) {
+        hands_on(mut t)
+    }
+    let from = (t.ed.anchor, t.ed.focus, t.ed.affinity)
+    let goal = t.ed.goal_x
+    // What is written in is meant, whatever is struck out round it.
+    t.ed.typing = Some(list.new())
+    let was = t.ed.revision
+    if codepoint >= 32 && !command {
+        hands_on(mut t)
+    }
+    let mut out = ui_edit.keys.handle_key(mut t.ed, codepoint, code, mods)
+    if t.ed.revision != was {
+        hands_on(mut t)
+    }
+    let way = out.by_layout
+    if way != MoveNone {
+        t.ed.anchor = from.0
+        t.ed.focus = from.1
+        t.ed.affinity = from.2
+        t.ed.goal_x = goal
+        let extend = out.extend
+        if way == MoveUp || way == MoveDown {
+            ui_edit.edit.move_visual(mut t.ed, t.lay, way == MoveUp, extend)
+        } else if way == MovePageUp || way == MovePageDown {
+            for _ in 0u64 .. 8 {
+                ui_edit.edit.move_visual(mut t.ed, t.lay, way == MovePageUp, extend)
+            }
+        } else if way == MoveLeft || way == MoveRight {
+            ui_edit.edit.move_beside(mut t.ed, t.lay, way == MoveRight, extend)
+        } else {
+            ui_edit.edit.move_visual_edge(mut t.ed, t.lay, way == MoveLineEnd, extend)
+        }
+    }
+    Wants(copied: replace(mut out.clipboard, None), paste: out.wants_paste, strike: out.submit)
+}
+
+pub fn wheel(mut t: Terms, by: f32) noalloc {
+    t.scroll = num.clamp(t.scroll - by, 0.0f32, scroll_most(t))
+}
+
+// Where the cursor is, on the screen.
+pub fn caret(t: Terms) -> (f32, f32, f32) noalloc {
+    let c = ui_text.text.caret_pos(t.lay, t.ed.focus, t.ed.affinity)
+    let x = c.x + margin(t.laid_w)
+    let lift = if c.line_index < list.len(t.lift) {
+        t.lift[c.line_index]
+    } else {
+        ABOVE
+    }
+    (t.x + x, t.y + TITLE + c.y + lift + sag(t, x), c.height)
+}
+
+fn reveal(mut t: Terms) noalloc {
+    let c = ui_text.text.caret_pos(t.lay, t.ed.focus, t.ed.affinity)
+    let y = top_goal(t) + TITLE + c.y
+    if num.lt(y, 20.0f32) {
+        t.scroll -= 20.0f32 - y
+    } else if num.gt(y + c.height, t.vh - 40.0f32) {
+        t.scroll += y + c.height + 40.0f32 - t.vh
+    }
+    t.scroll = num.clamp(t.scroll, 0.0f32, scroll_most(t))
+}
+
+// ---- letters ------------------------------------------------------------------
+
+fn own_size(i: u64) -> f32 noalloc {
+    let k = num.pick(i, 511)
+    0.55f32 + 1.35f32 * k * k
+}
+
+// Moves the letters that are in their lines. Whether any did.
+fn hold(mut t: Terms, dt: f32) -> bool noalloc {
+    let mut any = false
+    let (from, to) = match t.rules.restless {
+        Some(s) => (s.from, s.to),
+        None => (0u64, 0u64),
+    }
+    for i in 0 .. list.len(t.letters) {
+        let mut l = t.letters[i]
+        if l.struck && num.gt(l.pen, 0.0f32) {
+            l.pen -= dt
+            any = true
+        }
+        let big = if option.is_some(t.rules.size) {
+            1.0f32
+        } else {
+            l.own
+        }
+        if num.gt(float.abs(big - l.big), 0.004f32) {
+            l.big += (big - l.big) * dt * 9.0f32
+            any = true
+        } else {
+            l.big = big
+        }
+        let hops = l.byte >= from && l.byte < to && !t.still
+        let hop = if hops {
+            let k = float.abs(num.sin(t.t * 5.2f32 - num.of_u64(l.byte - from) * 0.42f32))
+            k * 9.0f32
+        } else {
+            0.0f32
+        }
+        if hops || num.gt(l.hop, 0.05f32) {
+            l.hop += (hop - l.hop) * num.lo(dt * 30.0f32, 1.0f32)
+            any = true
+        } else {
+            l.hop = 0.0f32
+        }
+        if l.loose {
+            t.letters[i] = l
+            continue
+        }
+        let dx = l.home_x - l.x
+        let dy = l.home_y - l.y
+        let fast = float.abs(l.vx) + float.abs(l.vy) + float.abs(l.spin)
+        if num.lt(float.abs(dx) + float.abs(dy) + float.abs(l.turn), 0.06f32)
+            && num.lt(fast, 2.0f32) {
+            l.x = l.home_x
+            l.y = l.home_y
+            l.vx = 0.0f32
+            l.vy = 0.0f32
+            l.turn = 0.0f32
+            l.spin = 0.0f32
+        } else {
+            l.vx += (dx * 260.0f32 - l.vx * 25.0f32) * dt
+            l.vy += (dy * 260.0f32 - l.vy * 25.0f32) * dt
+            l.spin += (-l.turn * 200.0f32 - l.spin * 22.0f32) * dt
+            l.x += l.vx * dt
+            l.y += l.vy * dt
+            l.turn += l.spin * dt
+            any = true
+        }
+        t.letters[i] = l
+    }
+    any
+}
+
+fn col(x: f32, cols: u64) -> u64 noalloc {
+    let c: u64 = int.widen(num.whole(num.hi(x, 0.0f32) / COL))
+    std.order.min(c, cols - 1)
+}
+
+// Lets the letters that are out of their lines fall, and lie on each other.
+fn tumble(mut t: Terms, dt: f32) -> bool {
+    let mut order: List[u64] = list.new()
+    for i in 0 .. list.len(t.letters) {
+        let l = t.letters[i]
+        if !l.loose || !l.drawn {
+            continue
+        }
+        if num.gt(l.wait, 0.0f32) {
+            t.letters[i].wait -= dt
+            t.stirred = 0.0f32
+            continue
+        }
+        let mut at = list.len(order)
+        while at > 0 && num.lt(t.letters[order[at - 1]].y, l.y) {
+            at -= 1
+        }
+        list.insert(mut order, at, i)
+    }
+    t.stirred += dt
+    if list.len(order) == 0 || num.gt(t.stirred, 5.0f32) {
+        return false
+    }
+    let size = size_of(t)
+    let floor = t.doc_h - 3.0f32
+    let cols: u64 = int.widen(num.whole(num.hi(t.w, COL * 4.0f32) / COL))
+    let mut heap: List[f32] = list.filled(cols, 0.0f32)
+    let mut hits = 0u64
+    let mut hit_x = 0.0f32
+    for i in order {
+        let mut l = t.letters[i]
+        let tall = size * l.big * 0.46f32
+        let half = num.hi(l.wide * 0.42f32, 2.5f32)
+        l.vy += FALL * dt
+        l.x += l.vx * dt
+        l.y += l.vy * dt
+        let most = t.w - l.wide - 4.0f32
+        if num.lt(l.x, 4.0f32) || num.gt(l.x, most) {
+            l.x = num.clamp(l.x, 4.0f32, num.hi(most, 4.0f32))
+            l.vx = -l.vx * 0.4f32
+        }
+        let mid = l.x + l.wide * 0.5f32
+        let (a, b) = (col(mid - half, cols), col(mid + half, cols))
+        let mut under = 0.0f32
+        for c in a .. b + 1 {
+            under = num.hi(under, heap[c])
+        }
+        if num.lt(l.y, floor - under) {
+            l.turn += l.spin * dt
+            t.letters[i] = l
+            continue
+        }
+        l.y = floor - under
+        if num.gt(l.vy, 260.0f32) {
+            hits += 1
+            hit_x = mid
+            l.vy = -l.vy * 0.16f32
+            l.vx *= 0.7f32
+            l.spin *= 0.5f32
+        } else {
+            l.vy = 0.0f32
+            l.spin = 0.0f32
+            // It slides off the ones below it, and down the sag.
+            let reach = half + COL
+            let here = under - sag(t, mid)
+            let left = heap[col(mid - reach, cols)] - sag(t, mid - reach)
+            let right = heap[col(mid + reach, cols)] - sag(t, mid + reach)
+            let steep = reach * 0.42f32
+            let toward = if num.lt(left, right) && num.gt(here - left, steep) {
+                -1.0f32
+            } else if num.gt(here - right, steep) {
+                1.0f32
+            } else if num.gt(here - left, steep) {
+                -1.0f32
+            } else {
+                0.0f32
+            }
+            l.vx = num.clamp(l.vx * 0.86f32 + toward * 14.0f32, -130.0f32, 130.0f32)
+            l.turn += l.vx * dt / num.hi(tall, 3.0f32)
+        }
+        for c in a .. b + 1 {
+            heap[c] = under + tall
+        }
+        t.letters[i] = l
+    }
+    t.patter -= dt
+    if hits > 0 && num.lt(t.patter, 0.0f32) {
+        t.patter = 0.09f32
+        list.push(mut t.heard, Patter(num.unit((t.x + hit_x) / num.hi(t.vw, 1.0f32))))
+    }
+    true
+}
+
+// The pointer goes through the heap like a hand.
+fn stir(mut t: Terms, x: f32, y: f32) {
+    let dx = x - t.mouse_x
+    let dy = y - t.mouse_y
+    t.mouse_x = x
+    t.mouse_y = y
+    let far = num.hypot(dx, dy)
+    if t.rules.lines || num.lt(far, 1.0f32) || num.gt(far, 300.0f32) {
+        return
+    }
+    for i in 0 .. list.len(t.letters) {
+        let mut l = t.letters[i]
+        if !l.loose || num.gt(l.wait, 0.0f32) {
+            continue
+        }
+        let mid = l.x + l.wide * 0.5f32
+        let ax = t.x + mid - x
+        let ay = t.y + TITLE + l.y + sag(t, mid) - 4.0f32 - y
+        let near = 1.0f32 - num.hypot(ax, ay) / 30.0f32
+        if num.gt(near, 0.0f32) {
+            let push = num.lo(far * 14.0f32, 460.0f32) * near
+            l.vx += dx / far * push + (num.pick(i, 521) - 0.5f32) * push * 0.5f32
+            l.vy -= push * 0.8f32
+            l.spin += (num.pick(i, 522) - 0.5f32) * 20.0f32 * near
+            t.stirred = 0.0f32
+            t.letters[i] = l
+        }
+    }
+}
+
+// ---- sheep --------------------------------------------------------------------
+
+// The words, first to last, as bytes.
+fn words_in(text: String) -> List[rules.Span] {
+    let raw = string.as_bytes(text)
+    let mut out: List[rules.Span] = list.new()
+    let mut from = 0u64
+    let mut inside = false
+    for i in 0 .. list.len(raw) + 1 {
+        let gap = i == list.len(raw) || raw[i] == b' ' || raw[i] == b'\n' || raw[i] == b'\t'
+        if gap && inside {
+            list.push(mut out, rules.Span(from: from, to: i))
+            inside = false
+        } else if !gap && !inside {
+            from = i
+            inside = true
+        }
+    }
+    out
+}
+
+// Where the letters of a word are now: the middle of the last one, and the lowest baseline.
+fn whereabouts(t: Terms, word: rules.Span) -> (f32, f32) noalloc {
+    let mut x = t.w * 0.5f32
+    let mut y = t.doc_h * 0.5f32
+    for l in t.letters {
+        if l.byte >= word.from && l.byte < word.to && l.drawn {
+            x = l.x + l.wide * 0.5f32
+            y = l.y
+        }
+    }
+    (t.x + x, t.y + TITLE + y + sag(t, x))
+}
+
+// Takes the word and the gap it leaves out of the text.
+fn bite(mut t: Terms, word: rules.Span) {
+    if !t.grazing {
+        ui_edit.edit.group_begin(mut t.ed)
+        t.grazing = true
+    }
+    let n = string.byte_len(t.ed.text)
+    let first = word.from == 0 || string.as_bytes(t.ed.text)[word.from - 1] == b'\n'
+    let last = word.to == n || string.as_bytes(t.ed.text)[word.to] == b'\n'
+    let (a, b) = if !first {
+        (word.from - 1, word.to)
+    } else if word.from > 0 && last {
+        (word.from - 1, word.to)
+    } else if word.to < n {
+        (word.from, word.to + 1)
+    } else {
+        (word.from, word.to)
+    }
+    let (anchor, focus) = (t.ed.anchor, t.ed.focus)
+    let _ = ui_edit.edit.replace_range(mut t.ed, a, b, "", EkOther)
+    let back = b - a
+    ui_edit.edit.set_selection(mut t.ed, after(anchor, a, back), after(focus, a, back))
+}
+
+fn after(at: u64, cut: u64, n: u64) -> u64 noalloc {
+    if at <= cut {
+        at
+    } else if at < cut + n {
+        cut
+    } else {
+        at - n
+    }
+}
+
+pub const SHEEP_SIZE: f32 = 62.0
+
+fn walk(mut s: Sheep, x: f32, y: f32, speed: f32, dt: f32) -> bool noalloc {
+    let dx = x - s.x
+    let dy = y - s.y
+    let far = num.hypot(dx, dy)
+    if num.lt(far, speed * dt + 0.5f32) {
+        s.x = x
+        s.y = y
+        return true
+    }
+    s.x += dx / far * speed * dt
+    s.y += dy / far * speed * dt
+    s.gait += speed * dt * 0.09f32
+    if num.gt(float.abs(dx), 6.0f32) {
+        s.left = num.lt(dx, 0.0f32)
+    }
+    false
+}
+
+fn graze(mut t: Terms, dt: f32) -> bool {
+    let words = words_in(t.ed.text)
+    let n = list.len(words)
+    let want: u64 = if n == 0 {
+        0
+    } else {
+        int.widen(t.rules.sheep)
+    }
+    if num.gt(t.peace, 0.0f32) {
+        t.peace -= dt
+    } else {
+        while list.len(t.sheep) < want {
+            let k = list.len(t.sheep)
+            list.push(
+                mut t.sheep,
+                Sheep(
+                    x: t.vw + 40.0f32 + 46.0f32 * num.of_u64(k),
+                    y: t.y + t.h * (0.35f32 + 0.5f32 * num.pick(k, 531)),
+                    left: true,
+                    gait: 0.0f32,
+                    chew: 0.35f32,
+                    shy: 0.0f32,
+                    leaving: false,
+                ),
+            )
+        }
+    }
+    let mut meal: Option[rules.Span] = None
+    let mut gone: Option[u64] = None
+    for k in 0 .. list.len(t.sheep) {
+        let mut s = t.sheep[k]
+        s.leaving = k >= want
+        if option.is_some(t.stamp) && !s.leaving {
+            // A signed copy is not for eating.
+            continue
+        }
+        let ax = s.x - t.mouse_x
+        let ay = s.y - 24.0f32 - t.mouse_y
+        let near = num.hypot(ax, ay)
+        if num.lt(near, 74.0f32) && num.lt(t.pointed, 2.0f32) {
+            s.shy = 0.9f32
+        }
+        if s.leaving {
+            if walk(mut s, t.vw + 60.0f32, s.y, 210.0f32, dt) {
+                gone = Some(k)
+            }
+        } else if num.gt(s.shy, 0.0f32) {
+            s.shy -= dt
+            s.chew = 0.35f32
+            let k = 90.0f32 / num.hi(near, 1.0f32)
+            let x = num.clamp(s.x + ax * k, -30.0f32, t.vw + 30.0f32)
+            let y = num.clamp(s.y + ay * k, 40.0f32, t.vh - 6.0f32)
+            let _ = walk(mut s, x, y, 260.0f32, dt)
+        } else {
+            let back = k * 6
+            let word = words[
+                if back < n {
+                    n - 1 - back
+                } else {
+                    0
+                }
+            ]
+            let (x, y) = whereabouts(t, word)
+            // It stands to the right of it, nose down.
+            s.left = true
+            let there = walk(
+                mut s,
+                num.lo(x + SHEEP_SIZE * 0.5f32, t.vw - 12.0f32),
+                y + 9.0f32,
+                270.0f32,
+                dt,
+            )
+            if there && !num.gt(t.peace, 0.0f32) {
+                s.chew -= dt
+                if num.lt(s.chew, 0.0f32) && !option.is_some(meal) {
+                    s.chew = 0.24f32 + 0.1f32 * num.pick(word.from, 532)
+                    meal = Some(word)
+                }
+            }
+        }
+        t.sheep[k] = s
+    }
+    if let Some(k) = gone {
+        let _ = std.list.remove(mut t.sheep, k)
+    }
+    if let Some(word) = meal {
+        let seed: u32 = int.narrow(word.from & 0xFFFF)
+        list.push(mut t.heard, Munch(seed))
+        bite(mut t, word)
+    }
+    list.len(t.sheep) > 0 || (want > 0 && num.gt(t.peace, 0.0f32))
+}
+
+// ---- a tick -------------------------------------------------------------------
+
+fn ease(mut x: f32, goal: f32, k: f32) -> bool noalloc {
+    if num.gt(float.abs(goal - x), 0.15f32) {
+        x += (goal - x) * k
+        true
+    } else {
+        x = goal
+        false
+    }
+}
+
+fn blend(mut c: ui_core.geom.Color, goal: ui_core.geom.Color, k: f32) -> bool noalloc {
+    let far = float.abs(goal.r - c.r)
+        + float.abs(goal.g - c.g)
+        + float.abs(goal.b - c.b)
+        + float.abs(goal.a - c.a)
+    if num.gt(far, 0.01f32) {
+        c = palette.mix(c, goal, k)
+        true
+    } else {
+        c = goal
+        false
+    }
+}
+
+const FAINT: f32 = 0.2
+
+// Paper that nobody promised looks like what it lies on.
+fn step(mut t: Terms, backdrop: ui_core.geom.Color, dt: f32) -> bool {
+    t.t += dt
+    t.pointed += dt
+    let k = if t.still {
+        1.0f32
+    } else {
+        num.lo(dt * 11.0f32, 1.0f32)
+    }
+    let mut any = ease(mut t.w, wide_goal(t), k)
+    any = ease(mut t.h, high_goal(t), k) || any
+    any = ease(mut t.y, top_goal(t), k) || any
+    any = ease(mut t.round, round_goal(t), k) || any
+    t.x = (t.vw - t.w) * 0.5f32
+    let paper = option.unwrap_or(t.rules.paper, backdrop)
+    let ink = match t.rules.ink {
+        Some(c) => c,
+        None => ui_core.geom.color_scale_alpha(ui_core.geom.hex(0x7D8983), FAINT),
+    }
+    any = blend(mut t.paper, paper, k * 0.6f32) || any
+    any = blend(mut t.ink, ink, k * 0.6f32) || any
+    let up = num.of_u32(t.rules.buttons)
+    if num.lt(t.buttons, up) {
+        t.buttons = num.lo(t.buttons + dt * 24.0f32, up)
+        any = true
+    } else if num.gt(t.buttons, up) {
+        t.buttons = num.hi(t.buttons - dt * 60.0f32, up)
+        any = true
+    }
+    let goal = droop_goal(t)
+    let off = goal - t.droop
+    if t.still {
+        t.droop = goal
+    } else if num.gt(float.abs(off), 0.08f32) || num.gt(float.abs(t.droop_v), 1.0f32) {
+        t.droop_v += (off * 95.0f32 - t.droop_v * 5.5f32) * dt
+        t.droop += t.droop_v * dt
+        // A heap rides along.
+        t.stirred = num.lo(t.stirred, 3.0f32)
+        any = true
+    } else {
+        t.droop = goal
+        t.droop_v = 0.0f32
+    }
+    if let Some(mut s) = t.stamp {
+        if num.lt(s.t, 1.0f32) {
+            s.t += dt
+            any = true
+        }
+    }
+    any = hold(mut t, dt) || any
+    any = tumble(mut t, dt) || any
+    graze(mut t, dt) || any
+}
+
+// ---- a frame ------------------------------------------------------------------
+
+pub const KEY_DOC: u64 = 92000
+
+// How far a letter is turned where it is, clockwise.
+pub fn turn_of(t: Terms, l: Letter) -> f32 noalloc {
+    if l.loose || !sags(t) {
+        return l.turn
+    }
+    l.turn + tilt(t, l.x + l.wide * 0.5f32)
+}
+
+// How far the paper is turned at `x`, clockwise.
+pub fn tilt(t: Terms, x: f32) -> f32 noalloc {
+    let k = slope(t, x)
+    k - k * k * k / 3.0f32
+}
+
+fn act[M](mut t: Terms, mut rr: ui_core.root.RenderRoot[M], font: u32, take input: Input) {
+    match take input {
+        Key(codepoint, code, mods) => {
+            let mut wants = typed(mut t, codepoint, code, mods)
+            if let Some(take s) = replace(mut wants.copied, None) {
+                ui_core.root.clipboard_store(mut rr, take s)
+            }
+            if wants.paste {
+                ui_core.root.clipboard_request(mut rr)
+            }
+            if wants.strike {
+                update(mut t, Strike)
+            }
+            settle(mut t, mut rr.fonts, font)
+            reveal(mut t)
+        },
+        Press(x, y, extend, first) => {
+            if first {
+                ui_core.root.focus_key(mut rr, KEY_DOC)
+                pressed(mut t, x, y, extend, ui_core.root.press_clicks(rr))
+            } else {
+                dragged(mut t, x, y)
+            }
+        },
+        Paste(take s) => {
+            hands_on(mut t)
+            t.ed.typing = Some(list.new())
+            let _ = ui_edit.edit.paste(mut t.ed, s)
+            settle(mut t, mut rr.fonts, font)
+            reveal(mut t)
+        },
+    }
+}
+
+// Runs `ticks` steps of `dt`. True while there is more to come without any input.
+pub fn advance[M](
+    mut t: Terms,
+    mut rr: ui_core.root.RenderRoot[M],
+    font: u32,
+    backdrop: ui_core.geom.Color,
+    ticks: u64,
+    dt: f32,
+) -> bool {
+    t.still = rr.reduce_motion
+    let opening = float.eq(t.vw, 0.0f32)
+    t.vw = rr.viewport.w
+    t.vh = rr.viewport.h
+    settle(mut t, mut rr.fonts, font)
+    if opening {
+        t.w = wide_goal(t)
+        t.h = high_goal(t)
+        t.y = top_goal(t)
+        t.x = (t.vw - t.w) * 0.5f32
+    }
+    let inbox = replace(mut t.inbox, list.new())
+    for take input in take inbox {
+        act(mut t, mut rr, font, take input)
+    }
+    settle(mut t, mut rr.fonts, font)
+    let on = ui_core.root.focused_key(rr) == KEY_DOC
+    if on != t.focused {
+        t.focused = on
+        ui_core.root.set_text_entry(mut rr, on)
+    }
+    if on {
+        let (x, y, h) = caret(t)
+        ui_core.root.set_ime_rect(mut rr, ui_core.geom.rect(x, y, 2.0f32, h))
+    }
+    let p = rr.mouse_pos
+    if !float.eq(p.x, t.mouse_x) || !float.eq(p.y, t.mouse_y) {
+        stir(mut t, p.x, p.y)
+        t.pointed = 0.0f32
+    }
+    let mut any = false
+    for _ in 0 .. ticks {
+        any = step(mut t, backdrop, dt) || any
+        settle(mut t, mut rr.fonts, font)
+    }
+    any || ticks == 0 || list.len(rr.signals) > 0
+}
+
+// A copy of it in the middle of a picture `w` by `h`.
+pub fn posed(t: Terms, w: f32, h: f32) -> Terms {
+    let mut p = clone(t)
+    p.vw = w
+    p.vh = h
+    p.foot = 42.0f32
+    p.h -= t.foot - p.foot
+    p.x = (w - p.w) * 0.5f32
+    p.y = (h - p.h - num.hi(t.droop, 0.0f32)) * 0.5f32
+    for i in 0 .. list.len(p.sheep) {
+        p.sheep[i].x += p.x - t.x
+        p.sheep[i].y += p.y - t.y
+    }
+    p
+}
+
+// The tab was left.
+pub fn leave[M](mut t: Terms, mut rr: ui_core.root.RenderRoot[M]) {
+    if t.focused {
+        t.focused = false
+        ui_core.root.set_text_entry(mut rr, false)
+    }
+}
+
+pub fn note_text(n: Note) -> String {
+    match n {
+        Read => "Please read before agreeing.",
+        NoStrikes => "Striking out no longer counts. That was the clause that made it count.",
+        Slack => "Nobody promised you a rectangle.",
+        Rounded => "Round, as agreed.",
+        Squared => "Rectangular again.",
+        Unbound => "The letters are no longer bound.",
+        Bound => "Back in line.",
+        EachItsOwn => "Every letter for itself.",
+        Resized => "The type has been amended.",
+        AsWide => "As wide as it likes.",
+        Measured => "Measured, and found to comply.",
+        NoButton => "There is nothing to press. You may be here a while.",
+        Buttons => "Counted. That is how many there are.",
+        Something => "Now it does something.",
+        Entered => "Someone has come in to read it.",
+        Barred => "No sheep. They are leaving.",
+        NoPaper => "Nobody mentioned any paper.",
+        Coloured => "As it says.",
+        Void => "There are no terms.",
+        Restored => "In force again.",
+        Changed => "Agreed, then changed. It happens.",
+        Eaten => "Eaten. There are no terms.",
+        Unread => "Agreed. You did not read it.",
+        Amended => "Agreed, as amended.",
+        Nowhere => "There is nothing there to strike out.",
+    }
+}

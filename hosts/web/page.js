@@ -92,8 +92,8 @@ addEventListener('beforeunload', () => { web = null; });
 
 // ---- the picture ---------------------------------------------------------------------
 
-async function give(png, words) {
-  const file = new File([png], 'good-fences.png', { type: 'image/png' });
+async function give(png, words, name) {
+  const file = new File([png], name, { type: 'image/png' });
   const text = `${words} ${home}`;
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
     try {
@@ -110,9 +110,9 @@ async function give(png, words) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   try {
     await navigator.clipboard.writeText(text);
-    return 'Downloaded. Your time and the link are on the clipboard.';
+    return 'Downloaded. What to say with it is on the clipboard.';
   } catch {
-    return 'Downloaded as good-fences.png.';
+    return `Downloaded as ${name}.`;
   }
 }
 

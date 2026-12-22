@@ -140,13 +140,18 @@ fn stand(first: Pane, next: Pane) waits {
     let _ = ui_host_darwin.host.set_position(next.win, x, a.frame.y + a.frame.h - b.frame.h)
 }
 
-fn keep(pictures: Dir, win: ui_host_darwin.host.DarwinWindow, png: Bytes) -> String waits {
+fn keep(
+    pictures: Dir,
+    win: ui_host_darwin.host.DarwinWindow,
+    png: Bytes,
+    name: String,
+) -> String waits {
     let copied = ui_host_darwin.host.clipboard_set_png(win, png)
-    match std.file.write(pictures, "good-fences.png", png) {
+    match std.file.write(pictures, name, png) {
         Ok(()) => if copied {
-            "On the clipboard, and saved as pictures/good-fences.png."
+            "On the clipboard, and saved as pictures/\(name)."
         } else {
-            "Saved as pictures/good-fences.png."
+            "Saved as pictures/\(name)."
         },
         Error(_) => if copied {
             "On the clipboard. The folder “pictures” would not take it."
@@ -226,8 +231,8 @@ pub fn main(
                     played += 1
                     let _ = ui_apple_darwin.audio.play(first.win, SOUND, played, wav)
                 },
-                Give(png: take png, ..) => {
-                    first.st.sent = keep(pictures, first.win, png)
+                Give(png: take png, name: take name, ..) => {
+                    first.st.sent = keep(pictures, first.win, png, name)
                 },
             }
         }

@@ -56,7 +56,8 @@ pub fn turn(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg], touch
             let mut of = take of
             match card.draw(st, mut of, rr.fonts) {
                 Some(take png) => {
-                    list.push(mut st.asks, Give(png: take png, words: scene.boast(of)))
+                    let (words, name) = scene.boast(of.of)
+                    list.push(mut st.asks, Give(png: take png, words: words, name: name))
                 },
                 None => {
                     st.sending = Some(take of)
@@ -65,7 +66,7 @@ pub fn turn(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg], touch
         },
         None => {},
     }
-    moving
+    moving || option.is_some(st.sending)
 }
 
 pub fn picture(
@@ -77,5 +78,5 @@ pub fn picture(
         mut rr,
         ui_widgets.theme.focus_look(palette.theme(pal, st.fonts.regular)),
     )
-    scene.picture(st, mut rr.tree.regions)
+    scene.picture(st, mut rr.tree.regions, mut rr.fonts)
 }
