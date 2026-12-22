@@ -3,7 +3,7 @@
 pub type Phase: key + codec = Office | Breaking | Roaming | Done | Closing
 
 // The pages of the window. Each goes wrong in its own way.
-pub type Tab: key + codec = General | Terms
+pub type Tab: key + codec = General | Terms | Inbox
 
 pub type Msg: codec =
     Keep
@@ -25,6 +25,7 @@ pub type Msg: codec =
     | Again
     | Show(Tab)
     | Terms(terms.Msg)
+    | Inbox(inbox.Msg)
 
 // What is done to a window, in its own points. The window next door passes these on.
 pub type Hand: codec =
@@ -112,7 +113,7 @@ pub type Outing {
     ran: f32,
 }
 
-pub type Sitter = Hill(Outing) | Paper(terms.Terms)
+pub type Sitter = Hill(Outing) | Paper(terms.Terms) | Heap(inbox.Shot)
 
 // A picture on its way: what it is of, and as much of it as there is.
 pub type Sending {
@@ -124,6 +125,7 @@ pub type Sending {
 pub type State {
     tab: Tab,
     terms: terms.Terms,
+    inbox: inbox.Inbox,
     phase: Phase,
     // Seconds in this phase.
     t: f32,
@@ -224,6 +226,27 @@ pub const KEY_ONE: u64 = 90023
 
 pub const KEY_TWO: u64 = 90024
 
+pub const KEY_INBOX: u64 = 90025
+
+pub const KEY_TABS: u64 = 90026
+
+pub const KEY_ALL: u64 = 90030
+
+pub const KEY_MARK: u64 = 90031
+
+// Everything round the window and the pile on it.
+pub const KEY_HEAP: u64 = 90032
+
+pub const KEY_LIST: u64 = 90033
+
+pub const KEY_PICTURE: u64 = 90034
+
+// `KEY_REPLY + 4 * n` and the next answer the nth message from Everyone.
+pub const KEY_REPLY: u64 = 80000000
+
+// `KEY_ROW + id` is a message in the list.
+pub const KEY_ROW: u64 = 70000000
+
 pub const KEY_AGREE: u64 = 90100
 
 pub const KEY_CLAUSE: u64 = 90200
@@ -247,6 +270,7 @@ pub fn state_new(w: f32, h: f32, take hill: land.Land, fonts: Fonts) -> State {
     State(
         tab: General,
         terms: terms.terms_new(),
+        inbox: inbox.inbox_new(),
         phase: Office,
         t: 0.0f32,
         open: 0.0f32,
@@ -530,6 +554,16 @@ pub fn update(mut st: State, msg: Msg) {
             let sheet = clone(st.terms)
             send(mut st, Paper(take sheet), "Making a copy…")
         },
+        Inbox(Picture) => {
+            let shot = clone(st.inbox.shot)
+            if let Some(take of) = take shot {
+                send(mut st, Heap(take of), "Everyone hold still…")
+            }
+        },
+        Inbox(m) => {
+            st.sent = ""
+            inbox.update(mut st.inbox, m)
+        },
         Terms(m) => {
             st.sent = ""
             terms.update(mut st.terms, m)
@@ -587,6 +621,9 @@ pub fn on_signal(
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
     if st.tab == Terms {
         return on_terms(mut st, take sig)
+    }
+    if st.tab == Inbox {
+        return on_inbox(mut st, take sig)
     }
     let hand: Hand = match take sig {
         SigAction(m) => Did(m),
@@ -656,6 +693,38 @@ fn on_terms(
                 return Some(SigKey(codepoint: codepoint, key_code: key_code, mods: mods))
             }
             list.push(mut st.terms.inbox, Key(codepoint: codepoint, code: key_code, mods: mods))
+        },
+        take other => {
+            return Some(take other)
+        },
+    }
+    None
+}
+
+fn on_inbox(
+    mut st: State,
+    take sig: ui_core.root.RenderRootSignal[Msg],
+) -> Option[ui_core.root.RenderRootSignal[Msg]] {
+    match take sig {
+        SigAction(m) => {
+            update(mut st, m)
+        },
+        SigPointerDrag(d) => {
+            if d.key == KEY_HEAP {
+                let first = num.lt(float.abs(d.dx) + float.abs(d.dy), 0.0001f32)
+                inbox.point(mut st.inbox, d.x, d.y, first)
+            } else if d.key == KEY_LIST {
+                inbox.point(mut st.inbox, d.x, d.y, false)
+                inbox.drag_list(mut st.inbox, d.dx, d.dy)
+            }
+        },
+        SigPointerDragEnd(key, cancelled) => {
+            if key == KEY_LIST && !cancelled {
+                inbox.drop_list(mut st.inbox)
+            }
+        },
+        SigWheel(turn) => {
+            inbox.wheel(mut st.inbox, turn.dy)
         },
         take other => {
             return Some(take other)
@@ -941,6 +1010,9 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         } else {
             flock.point_dog(mut st.field, mouse.x, mouse.y)
         }
+        if st.tab == Inbox {
+            inbox.point(mut st.inbox, mouse.x, mouse.y, false)
+        }
     }
     let sliding = ui_widgets.choice.segmented_settle(mut st.wool, WOOL_W, 3, now, rr.reduce_motion)
     if st.next {
@@ -951,6 +1023,9 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         return in_terms(mut st, mut rr)
     }
     terms.leave(mut st.terms, mut rr)
+    if st.tab == Inbox {
+        return in_inbox(mut st, mut rr)
+    }
     let mut any = false
     while !num.lt(st.left_over, flock.STEP) {
         st.left_over -= flock.STEP
@@ -981,6 +1056,51 @@ fn in_terms(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
                     Munch(seed) => sound.munch(seed),
                     Thud => sound.thud(),
                     Patter(pan) => sound.patter(pan),
+                },
+            )
+        }
+    }
+    if !any {
+        st.left_over = 0.0f32
+    }
+    any || st.dials.open
+}
+
+fn in_inbox(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
+    // There is a lot to move, so the steps are twice as long as the sheep's.
+    let step = flock.STEP * 2.0f32
+    let mut ticks = 0u64
+    while !num.lt(st.left_over, step) {
+        st.left_over -= step
+        ticks += 1
+    }
+    st.inbox.still = rr.reduce_motion
+    st.inbox.inside = rr.mouse_inside
+    let was = st.inbox.pile.stored
+    let any = inbox.advance(
+        mut st.inbox,
+        mut rr.images,
+        rr.viewport.w,
+        rr.viewport.h,
+        rr.scale_factor,
+        ticks,
+        step,
+    )
+    // New pixels in an old picture do not look like a change to the root.
+    if st.inbox.pile.stored != was {
+        rr.needs_redraw = true
+    }
+    let heard_now = replace(mut st.inbox.heard, list.new())
+    if heard(st) {
+        for h in heard_now {
+            play(
+                mut st,
+                match h {
+                    Rumble => sound.rumble(6.5f32),
+                    Rustle(pan) => sound.rustle(pan),
+                    Up => sound.lifted(),
+                    Ping => sound.ping(),
+                    Thud => sound.thud(),
                 },
             )
         }

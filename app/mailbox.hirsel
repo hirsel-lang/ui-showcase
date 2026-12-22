@@ -1,0 +1,797 @@
+// The picture of the Inbox: the window, the messages in it, and the pile in front.
+
+type Node = ui_core.vnode.Element[play.Msg]
+
+fn text(
+    st: play.State,
+    x: f32,
+    y: f32,
+    take words: String,
+    size: f32,
+    strong: bool,
+    color: ui_core.geom.Color,
+    most: f32,
+) -> Node {
+    parts.words(
+        x,
+        y,
+        take words,
+        [
+            FontSize(size),
+            FontId(
+                if strong {
+                    st.fonts.semi
+                } else {
+                    st.fonts.regular
+                },
+            ),
+            TextColor(color),
+            NoWrap,
+            Ellipsis,
+            MaxW(num.hi(most, 1.0f32)),
+        ],
+    )
+}
+
+// What a row says, `k` times its full size.
+fn row_words(
+    mut kids: List[Node],
+    st: play.State,
+    pal: palette.Palette,
+    f: inbox.Frame,
+    l: mail.Letter,
+    x: f32,
+    y: f32,
+    k: f32,
+) {
+    let mail.Letter(from, about, date) = l
+    let size = 13.0f32 * k
+    let edge = x + f.w - 16.0f32
+    if f.roomy {
+        let line = y + 9.0f32 * k
+        list.push(
+            mut kids,
+            text(st, x + 30.0f32, line, string.from(from), size, true, pal.ink, 122.0f32),
+        )
+        list.push(
+            mut kids,
+            text(st, x + 162.0f32, line, string.from(about), size, false, pal.body, f.w - 270.0f32),
+        )
+        list.push(mut kids, dated(st, edge, line, string.from(date), size * 0.93f32, pal.mute))
+        return
+    }
+    let line = y + 6.0f32 * k
+    list.push(
+        mut kids,
+        text(st, x + 28.0f32, line, string.from(from), size, true, pal.ink, 190.0f32),
+    )
+    list.push(
+        mut kids,
+        text(
+            st,
+            x + 28.0f32,
+            line + 19.0f32 * k,
+            string.from(about),
+            size,
+            false,
+            pal.body,
+            f.w - 44.0f32,
+        ),
+    )
+    list.push(mut kids, dated(st, edge, line, string.from(date), size * 0.93f32, pal.mute))
+}
+
+fn dated(
+    st: play.State,
+    x: f32,
+    y: f32,
+    take words: String,
+    size: f32,
+    color: ui_core.geom.Color,
+) -> Node {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopRight, x, y),
+        [NoPointer],
+        ui_core.vnode.text_v(
+            take words,
+            [FontSize(size), FontId(st.fonts.regular), TextColor(color), NoWrap],
+        ),
+    )
+}
+
+fn dot(x: f32, y: f32, size: f32, color: ui_core.geom.Color) -> Node {
+    parts.at(x, y - size * 0.5f32, [W(size), H(size), Radius(size * 0.5f32), Bg(color)])
+}
+
+// The rows in the list, from its own top left corner.
+fn rows(st: play.State, b: inbox.Inbox, pal: palette.Palette, f: inbox.Frame) -> List[Node] {
+    let mut kids: List[Node] = list.new()
+    let h = inbox.row_now(b, f)
+    let k = h / f.row
+    let first = num.whole(float.floor(b.scroll / f.row))
+    let off = b.scroll - num.of_u32(first) * f.row
+    let n = num.whole(f.list_h / h) + 1
+    let over = if b.inside {
+        inbox.row_at(b, b.x, b.y)
+    } else {
+        None
+    }
+    for i in 0u32 .. n {
+        let y = num.of_u32(i) * h - off * k
+        let id = inbox.id_at(b, int.widen(first + i))
+        if num.lt(h, 8.0f32) {
+            let wide = 0.35f32 + 0.6f32 * num.hash(id, 8, 861)
+            list.push(
+                mut kids,
+                parts.at(
+                    num.lerp(4.0f32, 16.0f32, k * 4.0f32),
+                    y,
+                    [
+                        W((f.w - 20.0f32) * num.lerp(1.0f32, wide, num.unit(h / 6.0f32))),
+                        H(num.hi(h * 0.72f32, 1.0f32)),
+                        Bg(pile.colour(id, false)),
+                    ],
+                ),
+            )
+            continue
+        }
+        let l = mail.letter(b.writers, id, false)
+        if b.stage == Tidy {
+            let key = play.KEY_ROW + int.widen(id)
+            if over == Some(id) {
+                list.push(
+                    mut kids,
+                    parts.at(0.0f32, y, [W(f.w), H(h), Bg(parts.tint(pal.ink, 0.05f32))]),
+                )
+            }
+            // The list itself takes the pointer, to be dragged by it.
+            list.push(
+                mut kids,
+                parts.holding(
+                    0.0f32,
+                    y,
+                    ui_core.vnode.named(
+                        ui_core.vnode.clickable(
+                            key,
+                            [W(f.w - 2.0f32), H(h), NoPointer, FocusRingInset, SemRole(RoleButton)],
+                            list.new(),
+                            Inbox(Open(id)),
+                            list.new(),
+                        ), "\(l.from): \(l.about)",
+                    ),
+                ),
+            )
+        }
+        let mid = if f.roomy {
+            y + h * 0.5f32
+        } else {
+            y + 15.0f32 * k
+        }
+        list.push(mut kids, dot(13.0f32, mid, 7.0f32 * k, pile.colour(id, false)))
+        row_words(mut kids, st, pal, f, l, 0.0f32, y, k)
+        list.push(mut kids, parts.at(0.0f32, y + h - 1.0f32, [W(f.w), H(1.0), Bg(pal.rule)]))
+    }
+    if b.stage == Tidy {
+        // To scale it would be a fiftieth of a point tall.
+        let at = b.scroll / inbox.scroll_most(b, f)
+        list.push(
+            mut kids,
+            parts.at(f.w - 6.0f32, at * (f.list_h - 2.0f32), [W(4.0), H(2.0), Bg(pal.ink)]),
+        )
+    }
+    kids
+}
+
+// What is left in the list while it runs out, as lines that go one by one.
+fn dregs(mut kids: List[Node], b: inbox.Inbox, f: inbox.Frame) {
+    let n = num.whole(f.list_h * 0.5f32)
+    let left = num.of_u32(n) * (1.0f32 - num.of_u32(b.poured) / num.of_u32(mail.TOTAL))
+    for i in 0u32 .. num.whole(left) {
+        let id = mail.TOTAL - 1 - i
+        let jolt = 5.0f32 * num.hash(i, num.whole(b.t * 40.0f32), 862)
+        // They slide down to the way out.
+        let y = f.list_h - num.of_u32(i + 1) * 2.0f32
+        list.push(
+            mut kids,
+            parts.at(jolt, y, [W(f.w - 10.0f32), H(1.5), Bg(pile.colour(id, false))]),
+        )
+    }
+}
+
+fn note_text(b: inbox.Inbox, f: inbox.Frame) -> String {
+    match b.note {
+        Refused => if f.roomy {
+            "You can’t mark what you haven’t been shown."
+        } else {
+            "Not before you’ve been shown them."
+        },
+        _ => match b.stage {
+            Lifting | Quiet => "All read.",
+            Answered => "",
+            _ => "Showing \(mail.thousands(inbox.shown(b, f))) of 100,000.",
+        },
+    }
+}
+
+// Words in the middle of the window.
+fn said(
+    st: play.State,
+    f: inbox.Frame,
+    y: f32,
+    take words: String,
+    size: f32,
+    strong: bool,
+) -> Node {
+    let pal = palette.at(st.look.hour, st.look.dye)
+    let (font, color) = if strong {
+        (st.fonts.black, pal.ink)
+    } else {
+        (st.fonts.regular, pal.body)
+    }
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopCenter, f.x + f.w * 0.5f32, y),
+        [NoPointer],
+        ui_core.vnode.text_v(take words, [FontSize(size), FontId(font), TextColor(color), NoWrap]),
+    )
+}
+
+// A button that is out of the pointer's reach while it is buried.
+fn act(
+    st: play.State,
+    pal: palette.Palette,
+    x: f32,
+    y: f32,
+    w: f32,
+    key: u64,
+    take label: String,
+    main: bool,
+    off: bool,
+    msg: inbox.Msg,
+) -> Node {
+    let (paper, ink) = if main {
+        (pal.dye, pal.card)
+    } else {
+        (pal.card, pal.ink)
+    }
+    let edge = if main {
+        pal.dye
+    } else {
+        pal.ink
+    }
+    let mut ops: List[
+        ui_core.style.StyleOp,
+    ] = [
+        W(w),
+        H(inbox.BUTTON),
+        Radius(3.0),
+        Bg(paper),
+        Border(width: 1.0, color: edge),
+        AlignItems(AlignCenter),
+        JustifyContent(JustifyCenter),
+        FontSize(14.0),
+        FontId(st.fonts.semi),
+        TextColor(ink),
+        NoWrap,
+    ]
+    if off {
+        list.push(mut ops, NoPointer)
+    }
+    parts.holding(
+        x,
+        y,
+        ui_core.vnode.button(
+            key,
+            take label,
+            ops,
+            [Bg(palette.mix(paper, ink, 0.12f32))],
+            Inbox(msg),
+        ),
+    )
+}
+
+fn window(
+    mut kids: List[Node],
+    st: play.State,
+    b: inbox.Inbox,
+    pal: palette.Palette,
+    f: inbox.Frame,
+    posed: bool,
+) {
+    let on = b.stage == Tidy || b.stage == Buried
+    list.push(
+        mut kids,
+        parts.at(
+            f.x,
+            f.y,
+            [W(f.w), H(f.h), Bg(pal.card), Border(width: 1.0, color: pal.rule), Radius(4.0)],
+        ),
+    )
+    list.push(mut kids, parts.at(f.x, f.y + terms.TITLE, [W(f.w), H(1.0), Bg(pal.rule)]))
+    list.push(
+        mut kids,
+        text(st, f.x + 18.0f32, f.y + 13.0f32, "Preferences", 15.0f32, true, pal.ink, 120.0f32),
+    )
+    if !posed {
+        list.push(
+            mut kids,
+            parts.at_right(
+                play.KEY_TABS,
+                f.x + f.w - 8.0f32,
+                f.y + 8.0f32,
+                contract.tabs(st, pal.ink),
+            ),
+        )
+    }
+    let inner = match b.stage {
+        Tidy | Opening => rows(st, b, pal, f),
+        Pouring => {
+            let mut lines: List[Node] = list.new()
+            if !b.replies {
+                dregs(mut lines, b, f)
+            }
+            lines
+        },
+        _ => list.new(),
+    }
+    list.push(
+        mut kids,
+        ui_core.vnode.overlay(
+            0,
+            ui_core.vnode.spec_inline(
+                AnchorTopLeft,
+                AnchorTopLeft,
+                f.x + 1.0f32,
+                f.y + terms.TITLE + 1.0f32,
+            ),
+            if b.stage == Tidy {
+                []
+            } else {
+                [NoPointer]
+            },
+            ui_core.vnode.keyed_box(
+                play.KEY_LIST,
+                [
+                    W(f.w - 2.0f32),
+                    H(f.list_h - 1.0f32),
+                    Clip,
+                    Draggable,
+                    TakesWheel,
+                    Cursor(CursorPointer),
+                ],
+                take inner,
+            ),
+        ),
+    )
+    let foot = f.y + f.h - inbox.FOOT
+    list.push(mut kids, parts.at(f.x, foot, [W(f.w), H(1.0), Bg(pal.rule)]))
+    if !posed {
+        list.push(
+            mut kids,
+            text(
+                st,
+                f.x + 18.0f32,
+                foot + 13.0f32,
+                note_text(b, f),
+                13.0f32,
+                false,
+                pal.ink,
+                f.w - 36.0f32,
+            ),
+        )
+        if on || b.stage == Opening {
+            list.push(
+                mut kids,
+                act(
+                    st,
+                    pal,
+                    f.x + 18.0f32,
+                    foot + 42.0f32,
+                    90.0f32,
+                    play.KEY_ALL,
+                    "Show all",
+                    false,
+                    b.stage != Tidy,
+                    ShowAll,
+                ),
+            )
+        }
+    }
+    let (x, y) = inbox.mark_at(f)
+    if posed || on || b.stage == Opening || b.stage == Pouring {
+        list.push(
+            mut kids,
+            act(
+                st,
+                pal,
+                x,
+                y,
+                inbox.MARK_W,
+                play.KEY_MARK,
+                "Mark all as read",
+                true,
+                !inbox.reachable(b),
+                Mark,
+            ),
+        )
+    }
+}
+
+// What there is to know, in the empty list above the pile.
+fn hint(
+    mut kids: List[Node],
+    st: play.State,
+    b: inbox.Inbox,
+    pal: palette.Palette,
+    f: inbox.Frame,
+) {
+    let y = f.y + terms.TITLE
+    let big = if f.roomy {
+        40.0f32
+    } else {
+        32.0f32
+    }
+    if b.stage == Quiet {
+        list.push(mut kids, said(st, f, y + f.list_h * 0.5f32 - big, "0 unread", big, true))
+    } else if b.stage == Buried || b.stage == Lifting {
+        // On a card of its own, for the pile may reach up here.
+        let w = num.lo(f.w - 32.0f32, 370.0f32)
+        let h = big * 1.3f32 + 72.0f32
+        list.push(
+            mut kids,
+            parts.at(
+                f.x + (f.w - w) * 0.5f32,
+                y + 16.0f32,
+                [W(w), H(h), Bg(pal.card), Border(width: 1.0, color: pal.ink), Radius(3.0)],
+            ),
+        )
+        list.push(
+            mut kids,
+            said(st, f, y + 24.0f32, "\(mail.thousands(inbox.unread(b))) unread", big, true),
+        )
+        let (one, two) = if b.stage == Lifting {
+            ("There they go.", "")
+        } else if b.found {
+            ("There it is.", "Go on, press it.")
+        } else if b.replies {
+            ("They all replied to all.", "You know where the button is.")
+        } else {
+            ("An unread message has weight.", "Read them, and find the button.")
+        }
+        let at = y + 32.0f32 + big * 1.3f32
+        list.push(mut kids, said(st, f, at, take one, 15.0f32, false))
+        list.push(mut kids, said(st, f, at + 21.0f32, take two, 15.0f32, false))
+    }
+}
+
+// The message the pointer is on, held up to read.
+fn held(mut kids: List[Node], st: play.State, b: inbox.Inbox, pal: palette.Palette) {
+    if b.stage != Buried || num.gt(b.idle, 2.5f32) {
+        return
+    }
+    let Some(id) = b.held else {
+        return
+    }
+    let l = mail.letter(b.writers, id, b.replies)
+    let w = num.lo(292.0f32, b.vw - 24.0f32)
+    let h = 60.0f32
+    let up = 5.0f32 * (1.0f32 - num.smooth(0.0f32, 0.12f32, b.held_t))
+    let x = num.clamp(b.x - w * 0.5f32, 12.0f32, b.vw - w - 12.0f32)
+    // Never over the button once that is found.
+    let above = if b.found {
+        let (_, top) = inbox.mark_at(inbox.frame(b.vw, b.vh))
+        num.lo(b.y - 34.0f32, top - 10.0f32) - h
+    } else {
+        b.y - h - 34.0f32
+    }
+    let y = if num.lt(above, 8.0f32) {
+        b.y + 40.0f32
+    } else {
+        above + up
+    }
+    list.push(
+        mut kids,
+        parts.at(x, y, [W(w), H(h), Bg(pal.card), Border(width: 1.0, color: pal.ink), Radius(3.0)]),
+    )
+    list.push(mut kids, parts.at(x, y, [W(6.0), H(h), Bg(pile.colour(id, b.replies))]))
+    list.push(
+        mut kids,
+        text(
+            st,
+            x + 18.0f32,
+            y + 11.0f32,
+            string.from(l.from),
+            13.0f32,
+            true,
+            pal.ink,
+            w - 120.0f32,
+        ),
+    )
+    list.push(
+        mut kids,
+        dated(st, x + w - 12.0f32, y + 11.0f32, string.from(l.date), 12.0f32, pal.mute),
+    )
+    list.push(
+        mut kids,
+        text(
+            st,
+            x + 18.0f32,
+            y + 32.0f32,
+            string.from(l.about),
+            14.0f32,
+            false,
+            pal.ink,
+            w - 30.0f32,
+        ),
+    )
+}
+
+// The one that comes after all the others, and those that come after that.
+fn answer(
+    mut kids: List[Node],
+    st: play.State,
+    b: inbox.Inbox,
+    pal: palette.Palette,
+    f: inbox.Frame,
+) {
+    let rest = f.y + terms.TITLE + num.hi((f.list_h - 170.0f32) * 0.5f32, 8.0f32)
+    let u = num.unit((b.t - inbox.falls_at(b)) / inbox.FALL)
+    let since = b.t - inbox.falls_at(b) - inbox.FALL
+    let jolt = if num.gt(since, 0.0f32) && !b.still {
+        -7.0f32 * num.sin(num.unit(since / 0.16f32) * 3.14159f32)
+    } else {
+        0.0f32
+    }
+    let start = -220.0f32
+    let y = if b.landed {
+        rest + jolt
+    } else {
+        num.lerp(start, rest, u * u)
+    }
+    if b.thread > 0 && num.lt(b.t, 0.9f32) && !b.still {
+        note(mut kids, st, pal, f, rest - 900.0f32 * b.t * b.t, b.thread - 1, false)
+    }
+    note(mut kids, st, pal, f, y, b.thread, b.landed)
+}
+
+fn note(
+    mut kids: List[Node],
+    st: play.State,
+    pal: palette.Palette,
+    f: inbox.Frame,
+    y: f32,
+    n: u64,
+    live: bool,
+) {
+    let w = num.lo(f.w - 32.0f32, 440.0f32)
+    let x = f.x + (f.w - w) * 0.5f32
+    let h = 170.0f32
+    list.push(
+        mut kids,
+        parts.at(x, y, [W(w), H(h), Bg(pal.card), Border(width: 1.0, color: pal.ink), Radius(3.0)]),
+    )
+    list.push(mut kids, parts.at(x, y, [W(w), H(5.0), Bg(pal.dye)]))
+    list.push(
+        mut kids,
+        text(st, x + 18.0f32, y + 19.0f32, "Everyone", 14.0f32, true, pal.ink, 200.0f32),
+    )
+    list.push(mut kids, dated(st, x + w - 18.0f32, y + 19.0f32, "Now", 13.0f32, pal.mute))
+    list.push(
+        mut kids,
+        parts.words(
+            x + 18.0f32,
+            y + 44.0f32,
+            mail.thanks(n),
+            [
+                FontSize(17.0),
+                FontId(st.fonts.regular),
+                TextColor(pal.ink),
+                LineHeight(24.0),
+                W(w - 36.0f32),
+            ],
+        ),
+    )
+    let row = y + h - inbox.BUTTON - 16.0f32
+    list.push(
+        mut kids,
+        act(
+            st,
+            pal,
+            x + 18.0f32,
+            row,
+            74.0f32,
+            play.KEY_REPLY + n * 4,
+            "Reply",
+            true,
+            !live,
+            Reply,
+        ),
+    )
+    list.push(
+        mut kids,
+        act(
+            st,
+            pal,
+            x + 102.0f32,
+            row,
+            94.0f32,
+            play.KEY_REPLY + n * 4 + 1,
+            "Reply all",
+            false,
+            !live,
+            ReplyAll,
+        ),
+    )
+}
+
+pub fn picture(mut kids: List[Node], st: play.State, b: inbox.Inbox, pal: palette.Palette) {
+    let f = inbox.frame(b.vw, b.vh)
+    // Digging goes on wherever a finger is dragged, so this lies under everything.
+    list.push(
+        mut kids,
+        ui_core.vnode.overlay(
+            0,
+            ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, 0.0f32, 0.0f32),
+            [SemHidden],
+            ui_core.vnode.keyed_box(
+                play.KEY_HEAP,
+                [W(b.vw), H(b.vh), Draggable, TakesWheel],
+                list.new(),
+            ),
+        ),
+    )
+    let mut placed = f
+    if !b.still && (b.stage == Pouring || (b.stage == Opening && num.gt(b.t, 1.2f32))) {
+        // The strain.
+        let hard = if b.stage == Opening {
+            num.smooth(1.2f32, 2.4f32, b.t)
+        } else {
+            num.smooth(6.0f32, 3.0f32, b.t)
+        }
+        placed.x += 2.5f32 * hard * num.sin(b.t * 71.0f32)
+        placed.y += 1.5f32 * hard * num.sin(b.t * 93.0f32)
+    }
+    window(mut kids, st, b, pal, placed, false)
+    if b.pile.image != 0
+        && b.stage != Tidy
+        && b.stage != Opening
+        && b.stage != Quiet
+        && b.stage != Answered {
+        let (w, h) = pile.size(b.pile)
+        list.push(mut kids, heap(b.pile.image, 0.0f32, 0.0f32, w, h))
+    }
+    hint(mut kids, st, b, pal, f)
+    for l in b.leaving {
+        let letter = mail.letter(b.writers, l.id, false)
+        list.push(
+            mut kids,
+            parts.at(
+                l.x + 1.0f32,
+                l.y,
+                [
+                    W(f.w - 2.0f32),
+                    H(f.row),
+                    Bg(parts.tint(pal.card, 0.94f32)),
+                    Border(width: 1.0, color: pal.rule),
+                ],
+            ),
+        )
+        row_words(mut kids, st, pal, f, letter, l.x, l.y, 1.0f32)
+    }
+    if b.stage == Answered {
+        answer(mut kids, st, b, pal, f)
+        let (x, y) = inbox.mark_at(f)
+        if b.landed {
+            list.push(
+                mut kids,
+                act(
+                    st,
+                    pal,
+                    x,
+                    y,
+                    inbox.MARK_W,
+                    play.KEY_PICTURE,
+                    "Send the picture",
+                    false,
+                    false,
+                    Picture,
+                ),
+            )
+            if !string.is_empty(st.sent) {
+                list.push(
+                    mut kids,
+                    text(
+                        st,
+                        f.x + 18.0f32,
+                        f.y + f.h - inbox.FOOT + 13.0f32,
+                        string.from(st.sent),
+                        13.0f32,
+                        false,
+                        pal.ink,
+                        f.w - 36.0f32,
+                    ),
+                )
+            }
+        }
+    }
+    held(mut kids, st, b, pal)
+}
+
+fn heap(id: u32, x: f32, y: f32, w: f32, h: f32) -> Node {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+        [NoPointer, SemHidden],
+        ui_core.vnode.image(0, id, [W(w), H(h)]),
+    )
+}
+
+// ---- the picture to send ------------------------------------------------------------------
+
+// What a person did, in two lines.
+pub fn tally(s: inbox.Shot) -> (String, String) {
+    let what = if s.replies {
+        "replies"
+    } else {
+        "messages"
+    }
+    ("\(mail.thousands(s.read)) \(what) read.", "\(mail.thousands(s.marked)) marked as read.")
+}
+
+pub fn boast(s: inbox.Shot) -> String {
+    let what = if s.replies {
+        "replies"
+    } else {
+        "messages"
+    }
+    "I read \(mail.thousands(s.read)) \(what) and marked the other \(mail.thousands(s.marked)) as read."
+}
+
+// The pile with the hole dug in it, `w` by `h`, with the picture's number in the store.
+pub fn card(st: play.State, s: inbox.Shot, image: u32, w: f32, h: f32, k: f32) -> Node {
+    let room = h - scene.RIBBON * k
+    let pal = palette.at(st.look.hour, st.look.dye)
+    let mut kids: List[Node] = list.new()
+    let f = inbox.frame(s.vw, s.vh)
+    let (_, by) = inbox.mark_at(f)
+    // All of its width, from the floor up, or round the button if that is not all of it.
+    let up = num.lo(s.vh - room, num.hi(by - room * 0.62f32, 0.0f32))
+    let mut placed = f
+    placed.y -= up
+    window(mut kids, st, st.inbox, pal, placed, true)
+    list.push(mut kids, heap(image, 0.0f32, -up, s.w, s.h))
+    let (one, two) = tally(s)
+    let wide = 470.0f32 * k
+    list.push(
+        mut kids,
+        parts.at(
+            36.0f32 * k,
+            32.0f32 * k,
+            [
+                W(wide),
+                H(128.0f32 * k),
+                Bg(pal.card),
+                Border(width: 1.5f32 * k, color: pal.ink),
+                Radius(3.0f32 * k),
+            ],
+        ),
+    )
+    list.push(
+        mut kids,
+        parts.at(36.0f32 * k, 32.0f32 * k, [W(9.0f32 * k), H(128.0f32 * k), Bg(pal.dye)]),
+    )
+    for (line, y) in [(one, 50.0f32), (two, 94.0f32)] {
+        list.push(
+            mut kids,
+            parts.words(
+                66.0f32 * k,
+                y * k,
+                string.from(line),
+                [FontSize(33.0f32 * k), FontId(st.fonts.black), TextColor(pal.ink), NoWrap],
+            ),
+        )
+    }
+    scene.ribbon(mut kids, st, pal, w, h, k)
+    ui_core.vnode.box_v([W(w), H(h), Clip, Bg(pal.sky_top)], take kids)
+}

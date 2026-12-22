@@ -187,3 +187,45 @@ fn a_struck_clause_lets_go(fonts: Dir) waits {
     assert(drive.click_key(mut p, good_fences.play.KEY_ONE))
     assert(p.st.terms.ed.text == good_fences.terms.COPY)
 }
+
+// Every message shown is somewhere: read, lying on the pile or on its way there.
+fn all_there(b: good_fences.inbox.Inbox) {
+    let mut n = b.read + b.pile.settled
+    for g in b.pile.air {
+        if !g.up {
+            n += 1
+        }
+    }
+    if n != 100000 {
+        fail("\(n) messages")
+    }
+}
+
+// The pile keeps every message while the window changes shape under it, holds the button down
+// until it is dug out, and then leaves nothing behind.
+@test
+fn a_hundred_thousand_messages(fonts: Dir) waits {
+    let mut p = drive.player_new(390.0f32, 844.0f32, 1.0f32, drive.faces(fonts))
+    drive.frames(mut p, 3)
+    assert(drive.click_key(mut p, good_fences.play.KEY_INBOX))
+    drive.frames(mut p, 6)
+    assert(drive.click_key(mut p, good_fences.play.KEY_ALL))
+    drive.frames(mut p, 300)
+    ui_core.root.set_viewport(mut p.rr, good_fences.app.W, good_fences.app.H, 1.0f32)
+    drive.frames(mut p, 330)
+    all_there(p.st.inbox)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_MARK)
+    drive.frames(mut p, 2)
+    assert(p.st.inbox.stage == Buried)
+
+    assert(drive.dig_out(mut p, 3000) < 3000)
+    drive.frames(mut p, 2)
+    all_there(p.st.inbox)
+    assert(drive.click_key(mut p, good_fences.play.KEY_MARK))
+    let mut left = 600u64
+    while !p.st.inbox.landed && left > 0 {
+        drive.frame(mut p)
+        left -= 1
+    }
+    assert(p.st.inbox.landed && p.st.inbox.pile.settled == 0)
+}

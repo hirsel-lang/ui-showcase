@@ -214,3 +214,23 @@ pub fn frame_both(mut p: Player, mut next: Player) {
     good_fences.play.show(p.st, mut next.st)
     frame(mut next)
 }
+
+// Moves the pointer over the button that marks everything until it is dug out. The frames it
+// took.
+pub fn dig_out(mut p: Player, most: u64) -> u64 {
+    let f = good_fences.inbox.frame(p.st.field.w, p.st.field.h)
+    let (x, y) = good_fences.inbox.mark_at(f)
+    for i in 0 .. most {
+        if good_fences.inbox.reachable(p.st.inbox) {
+            return i
+        }
+        let k = good_fences.num.of_u64(i)
+        point(
+            mut p,
+            x + 71.0f32 + 78.0f32 * good_fences.num.sin(k * 0.19f32),
+            y + 6.0f32 + 34.0f32 * good_fences.num.sin(k * 0.053f32),
+        )
+        frame(mut p)
+    }
+    most
+}

@@ -2,6 +2,7 @@
 //
 // `fence_check [tall] [N...]`: a phone's shape instead of a desk's, and only pictures N.
 // `fence_check terms [tall]`: the agreement, amended step by step.
+// `fence_check inbox [tall]`: a hundred thousand messages, shown, dug through and marked.
 // `fence_check next`: two windows. `fence_check sounds`: every sound, as WAV files.
 
 pub type ShotError = CannotWrite | CannotRead
@@ -62,6 +63,10 @@ fn sounds(out: Stdout, out_dir: Dir, clock: Clock) -> Result[(), ShotError] wait
     keep(out_dir, "munch.wav", good_fences.sound.munch(3))?
     keep(out_dir, "thud.wav", good_fences.sound.thud())?
     keep(out_dir, "patter.wav", good_fences.sound.patter(0.5f32))?
+    keep(out_dir, "rumble.wav", good_fences.sound.rumble(6.5f32))?
+    keep(out_dir, "rustle.wav", good_fences.sound.rustle(0.5f32))?
+    keep(out_dir, "lifted.wav", good_fences.sound.lifted())?
+    keep(out_dir, "ping.wav", good_fences.sound.ping())?
     say(out, "us a bleat: \((t1 - t0) / 8000), the chord: \((t2 - t1) / 1000)")
     Ok(())
 }
@@ -184,6 +189,70 @@ fn agreement(
     Ok(())
 }
 
+fn heap(
+    out: Stdout,
+    out_dir: Dir,
+    fonts_root: Dir,
+    clock: Clock,
+    small: bool,
+) -> Result[(), ShotError] waits {
+    let (w, h, scale, tag) = if small {
+        (390.0f32, 844.0f32, 2.0f32, "inbox-tall")
+    } else {
+        (good_fences.app.W, good_fences.app.H, 1.0f32, "inbox")
+    }
+    let mut p = drive.player_new(w, h, scale, drive.faces(fonts_root))
+    drive.frames(mut p, 3)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_INBOX)
+    drive.frames(mut p, 6)
+    let f = good_fences.inbox.frame(w, h)
+    drive.click(mut p, f.x + 200.0f32, f.y + 44.0f32 + f.row * 2.5f32)
+    drive.frames(mut p, 24)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_MARK)
+    shot(mut p, out_dir, "\(tag)-1-tidy.png", true)?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_ALL)
+    drive.frames(mut p, 50)
+    shot(mut p, out_dir, "\(tag)-2-opening.png", true)?
+    drive.frames(mut p, 60)
+    shot(mut p, out_dir, "\(tag)-3-lines.png", true)?
+    drive.frames(mut p, 80)
+    shot(mut p, out_dir, "\(tag)-4-pouring.png", true)?
+    drive.frames(mut p, 80)
+    shot(mut p, out_dir, "\(tag)-5-pouring.png", true)?
+    let t0 = host.mono_ns(clock)
+    drive.frames(mut p, 60)
+    say(out, "us a frame while they pour: \((host.mono_ns(clock) - t0) / 60000)")
+    say(out, "in the air: \(list.len(p.st.inbox.pile.air))")
+    drive.frames(mut p, 300)
+    shot(mut p, out_dir, "\(tag)-6-buried.png", true)?
+    let t1 = host.mono_ns(clock)
+    let took = drive.dig_out(mut p, 6000)
+    say(
+        out, "frames to dig it out: \(took), us each: \((host.mono_ns(clock) - t1) / 1000 / (took + 1)), read: \(p.st.inbox.read)",
+    )
+    shot(mut p, out_dir, "\(tag)-7-found.png", true)?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_MARK)
+    drive.frames(mut p, 40)
+    shot(mut p, out_dir, "\(tag)-8-lifting.png", true)?
+    let mut n = 0u64
+    while !p.st.inbox.landed && n < 1200 {
+        drive.frame(mut p)
+        n += 1
+    }
+    say(out, "frames until everyone writes: \(n)")
+    drive.frames(mut p, 30)
+    shot(mut p, out_dir, "\(tag)-9-answered.png", true)?
+    let t2 = host.mono_ns(clock)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_PICTURE)
+    drive.frames(mut p, 40)
+    say(out, "ms for the picture to send: \((host.mono_ns(clock) - t2) / 1000000)")
+    given(mut p, out, out_dir, "\(tag)-card.png")?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_REPLY + 1)
+    drive.frames(mut p, 200)
+    shot(mut p, out_dir, "\(tag)-x-replies.png", true)?
+    Ok(())
+}
+
 pub fn main(
     out: Stdout,
     argv: Args,
@@ -193,6 +262,7 @@ pub fn main(
 ) -> Result[(), ShotError] waits {
     let mut small = false
     let mut terms = false
+    let mut inbox = false
     let mut only: List[String] = list.new()
     for i in 0 .. args.len(argv) {
         match args.get(argv, i) {
@@ -203,7 +273,9 @@ pub fn main(
                 if word == "sounds" {
                     return sounds(out, out_dir, clock)
                 }
-                if word == "tall" {
+                if word == "inbox" {
+                    inbox = true
+                } else if word == "tall" {
                     small = true
                 } else if word == "terms" {
                     terms = true
@@ -213,6 +285,9 @@ pub fn main(
             },
             None => {},
         }
+    }
+    if inbox {
+        return heap(out, out_dir, fonts_root, clock, small)
     }
     if terms {
         return agreement(out, out_dir, fonts_root, clock, small)

@@ -185,7 +185,6 @@ fn press(
     list.push(
         mut kids,
         parts.holding(
-            key,
             t.x + x,
             top,
             ui_core.vnode.named(
@@ -410,13 +409,9 @@ fn button(
         list.push(
             mut kids,
             parts.holding(
-                key,
                 t.x + x,
                 t.y + y,
-                ui_core.vnode.box_v(
-                    [BlockMouse],
-                    [parts.board(st.fonts, pal, key, string.from(label), main, Terms(msg))],
-                ),
+                parts.board(st.fonts, pal, key, string.from(label), main, Terms(msg)),
             ),
         )
         return
@@ -538,13 +533,9 @@ fn agrees(
         list.push(
             mut kids,
             parts.holding(
-                key,
                 x,
                 y,
-                ui_core.vnode.box_v(
-                    [BlockMouse],
-                    [parts.board(st.fonts, pal, key, string.from(label), true, Terms(Agree))],
-                ),
+                parts.board(st.fonts, pal, key, string.from(label), true, Terms(Agree)),
             ),
         )
     }
@@ -648,6 +639,15 @@ fn sheep(mut kids: List[Node], t: terms.Terms, pal: palette.Palette) {
     }
 }
 
+// What a tab has on either side of its name. A phone has little to spare.
+fn tab_pad(st: play.State) -> f32 noalloc {
+    if num.lt(st.field.w, 430.0f32) {
+        7.0f32
+    } else {
+        10.0f32
+    }
+}
+
 fn tab_button(
     st: play.State,
     ink: ui_core.geom.Color,
@@ -661,7 +661,7 @@ fn tab_button(
         take name,
         [
             H(28.0),
-            PadXY(x: 10.0, y: 0.0),
+            PadXY(x: tab_pad(st), y: 0.0),
             Radius(3.0),
             Bg(parts.tint(
                 ink,
@@ -691,12 +691,23 @@ fn tab_button(
     )
 }
 
+// The last one says how much there is to do.
+fn mail_tab(st: play.State) -> String {
+    let n = inbox.unread(st.inbox)
+    if n == 0 {
+        "Inbox"
+    } else {
+        "Inbox (\(mail.thousands(n)))"
+    }
+}
+
 pub fn tabs(st: play.State, ink: ui_core.geom.Color) -> Node {
     ui_core.vnode.row(
         [Gap(4.0), AlignItems(AlignCenter), SemRole(RoleTabList)],
         [
             tab_button(st, ink, General, play.KEY_GENERAL, "General"),
             tab_button(st, ink, Terms, play.KEY_TERMS, "Terms"),
+            tab_button(st, ink, Inbox, play.KEY_INBOX, mail_tab(st)),
         ],
     )
 }
@@ -711,10 +722,15 @@ fn hung_tabs(
 ) {
     let all: List[
         (play.Tab, u64, String),
-    ] = [(Terms, play.KEY_TERMS, "Terms"), (General, play.KEY_GENERAL, "General")]
-    let mut x = t.w - 14.0f32
+    ] = [
+        (Inbox, play.KEY_INBOX, mail_tab(st)),
+        (Terms, play.KEY_TERMS, "Terms"),
+        (General, play.KEY_GENERAL, "General"),
+    ]
+    let pad = tab_pad(st)
+    let mut x = t.w - 8.0f32
     for (tab, key, name) in all {
-        let w = wide_of(mut reg, name, st.fonts.semi, 13.0f32) + 20.0f32
+        let w = wide_of(mut reg, name, st.fonts.semi, 13.0f32) + pad * 2.0f32
         x -= w
         let on = press(
             mut kids,
@@ -736,7 +752,7 @@ fn hung_tabs(
         } else {
             parts.tint(ink, 0.66f32)
         }
-        script(mut kids, t, mut reg, name, st.fonts.semi, 13.0f32, x + 10.0f32, 26.6f32, color)
+        script(mut kids, t, mut reg, name, st.fonts.semi, 13.0f32, x + pad, 26.6f32, color)
         x -= 4.0f32
     }
 }
@@ -785,7 +801,6 @@ pub fn picture(
         list.push(
             mut kids,
             parts.holding(
-                terms.KEY_DOC,
                 t.x + left,
                 t.y + terms.TITLE,
                 ui_core.vnode.described(
@@ -825,7 +840,7 @@ pub fn picture(
     } else if !posed {
         list.push(
             mut kids,
-            parts.at_right(play.KEY_TERMS, t.x + t.w - 14.0f32, t.y + 8.0f32, tabs(st, ink)),
+            parts.at_right(play.KEY_TABS, t.x + t.w - 8.0f32, t.y + 8.0f32, tabs(st, ink)),
         )
     }
     if let Some(s) = t.stamp {

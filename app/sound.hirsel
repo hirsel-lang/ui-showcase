@@ -321,3 +321,80 @@ pub fn patter(pan: f32) -> Bytes {
     knock(mut m, 0.0f32, 0.04f32, hz, 1.0f32, pan, seed)
     wav(m, 0.14f32)
 }
+
+// A mountain of paper coming down: `long` seconds of it.
+pub fn rumble(long: f32) -> Bytes {
+    let mut m = mix_new(long)
+    let n = samples(long)
+    let mut noise = Hiss(seed: 7)
+    let (mut low, mut deep, mut dry) = (0.0f32, 0.0f32, 0.0f32)
+    let mut env = 0.0f32
+    let mut roll = 0.0f32
+    for i in 0 .. n {
+        if i % 64 == 0 {
+            let k = num.of_u64(i) / num.of_u64(n)
+            env = num.smooth(0.0f32, 0.35f32, k) * num.smooth(1.0f32, 0.72f32, k)
+            roll = 0.6f32 + 0.8f32 * num.noise(k * 40.0f32, 2.5f32, 73)
+        }
+        let x = hiss(mut noise)
+        low += (x - low) * 0.03f32
+        deep += (low - deep) * 0.05f32
+        dry += (x - dry) * 0.55f32
+        let v = (deep * 9.0f32 * roll + low * 1.2f32 + (x - dry) * 0.10f32) * env
+        put(mut m, i, v, 0.5f32 + 0.3f32 * num.sin(num.of_u64(i) * 0.00011f32))
+    }
+    wav(m, 0.5f32)
+}
+
+// A few dozen sheets lifted off at once.
+pub fn rustle(pan: f32) -> Bytes {
+    let long = 0.11f32
+    let mut m = mix_new(long)
+    let n = samples(long)
+    let mut noise = Hiss(seed: num.whole(pan * 991.0f32) + 5)
+    let mut r = ring_new()
+    tune(mut r, 2600.0f32 + 2400.0f32 * pan, 1800.0f32)
+    for i in 0 .. n {
+        let k = num.of_u64(i) / num.of_u64(n)
+        let env = num.smooth(0.0f32, 0.2f32, k) * (1.0f32 - k)
+        put(mut m, i, sing(mut r, hiss(mut noise)) * env, pan)
+    }
+    wav(m, 0.09f32)
+}
+
+// All of it going up: air, and the chord over it.
+pub fn lifted() -> Bytes {
+    let mut m = mix_new(2.6f32)
+    let n = samples(2.6f32)
+    let mut noise = Hiss(seed: 29)
+    let mut r = ring_new()
+    for i in 0 .. n {
+        let k = num.of_u64(i) / num.of_u64(n)
+        if i % 64 == 0 {
+            tune(mut r, 300.0f32 + 3600.0f32 * k * k, 500.0f32)
+        }
+        let env = num.smooth(0.0f32, 0.25f32, k) * num.smooth(1.0f32, 0.5f32, k)
+        put(mut m, i, sing(mut r, hiss(mut noise)) * env * 1.3f32, 0.5f32)
+    }
+    for k in 0u64 .. 4 {
+        let up: u32 = int.narrow(k)
+        meh(
+            mut m,
+            0.2f32 + 0.16f32 * num.of_u64(k),
+            1.6f32,
+            note(k * 2) * 1.0f32,
+            0.4f32,
+            num.of_u64(k) / 3.0f32,
+            up + 3,
+        )
+    }
+    wav(m, 0.5f32)
+}
+
+// Mail being sent.
+pub fn ping() -> Bytes {
+    let mut m = mix_new(0.3f32)
+    knock(mut m, 0.0f32, 0.12f32, 880.0f32, 1.0f32, 0.4f32, 81)
+    knock(mut m, 0.07f32, 0.2f32, 1318.5f32, 1.0f32, 0.6f32, 82)
+    wav(m, 0.25f32)
+}

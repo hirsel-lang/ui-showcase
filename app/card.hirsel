@@ -21,6 +21,22 @@ fn sheet(t: terms.Terms) -> f32 noalloc {
     num.hi(num.hi(wide, high), 0.8f32)
 }
 
+// Puts the picture of the pile where this root finds it, and gives its number.
+fn hang(mut images: ui_core.image.ImageStore, s: inbox.Shot) -> u32 {
+    let id: u32 = int.narrow(list.len(images.records) + 1)
+    list.push(
+        mut images.records,
+        ui_core.image.ImageRecord(
+            id: id,
+            width: s.width,
+            height: s.height,
+            pixel_base: int.narrow(list.len(images.pixels)),
+        ),
+    )
+    list.append(mut images.pixels, s.pixels)
+    id
+}
+
 // Draws one more strip. The whole file once there are no more to draw.
 pub fn draw(
     st: play.State,
@@ -30,6 +46,7 @@ pub fn draw(
     let k = match of.of {
         Hill(_) => 1.0f32,
         Paper(t) => sheet(t),
+        Heap(s) => s.vw / W,
     }
     let (w, h, scale) = (W * k, H * k, SCALE / k)
     let high = num.of_u32(STRIP) / scale
@@ -41,6 +58,7 @@ pub fn draw(
             (scene.card(posed, mut rr.tree.regions), scene.backdrop(posed))
         },
         Paper(t) => (scene.signed(st, t, w, h, k, mut rr.fonts), scene.backdrop(st)),
+        Heap(s) => (mailbox.card(st, s, hang(mut rr.images, s), w, h, k), scene.backdrop(st)),
     }
     let v = ui_core.vnode.box_v(
         [W(w), H(high), Clip],

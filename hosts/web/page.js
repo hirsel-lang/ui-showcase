@@ -15,6 +15,11 @@ let web;
 let limits;
 const call = (name, ...values) => unwrapOutcome(name, web[name](...values, limits));
 
+// The library keeps Ctrl+R for the app, which has no use for it: reload, as everywhere else.
+addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.stopImmediatePropagation();
+}, true);
+
 // ---- sound -----------------------------------------------------------------------
 
 let ear = null;

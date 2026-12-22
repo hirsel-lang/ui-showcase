@@ -18,23 +18,21 @@ pub fn at(x: f32, y: f32, ops: List[ui_core.style.StyleOp]) -> ui_core.vnode.Ele
     )
 }
 
-// Something to press, whose key is `key`. The box round it is known by that too: one without a
-// key is taken for another when its neighbours come and go, and forgets that it is pressed.
+// Something to press.
 pub fn holding(
-    key: u64,
     x: f32,
     y: f32,
     take child: ui_core.vnode.Element[play.Msg],
 ) -> ui_core.vnode.Element[play.Msg] {
     ui_core.vnode.overlay(
-        key + 0x100000000,
+        0,
         ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
         [],
         take child,
     )
 }
 
-// The same, hung by its top right corner.
+// Several of them, known together by `key` and hung by their top right corner.
 pub fn at_right(
     key: u64,
     x: f32,
@@ -42,7 +40,7 @@ pub fn at_right(
     take child: ui_core.vnode.Element[play.Msg],
 ) -> ui_core.vnode.Element[play.Msg] {
     ui_core.vnode.overlay(
-        key + 0x100000000,
+        key,
         ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopRight, x, y),
         [],
         take child,
@@ -106,9 +104,9 @@ pub fn board(
     } else {
         (pal.card, pal.ink)
     }
-    // The library's own `button` wraps its label at the label's own width.
-    ui_core.vnode.pressable(
+    ui_core.vnode.button(
         key,
+        take text,
         [
             H(34.0),
             PadXY(x: 15.0, y: 0.0),
@@ -124,15 +122,13 @@ pub fn board(
             ),
             AlignItems(AlignCenter),
             JustifyContent(JustifyCenter),
+            FontSize(14.0),
+            FontId(fonts.semi),
+            TextColor(ink),
+            NoWrap,
+            BlockMouse,
         ],
         [Bg(palette.mix(paper, ink, 0.12f32))],
-        [],
-        Some(msg),
-        [
-            ui_core.vnode.text_v(
-                take text,
-                [FontSize(14.0), FontId(fonts.semi), TextColor(ink), NoWrap],
-            ),
-        ],
+        msg,
     )
 }

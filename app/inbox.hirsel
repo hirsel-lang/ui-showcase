@@ -1,0 +1,649 @@
+// The Inbox: a hundred thousand unread messages, and what happens when they are all shown. An
+// unread message has weight and a read one has none.
+
+pub type Stage: key =
+    Tidy
+    // The rows get smaller and smaller, to fit them all in.
+    | Opening
+    | Pouring
+    // The button is down there somewhere.
+    | Buried
+    | Lifting
+    // None left.
+    | Quiet
+    // One came.
+    | Answered
+
+pub type Note: key = Showing | Refused | All
+
+pub type Msg: codec =
+// A message in the list was opened.
+    Open(u32)
+    | ShowAll
+    | Mark
+    | Reply
+    | ReplyAll
+    | Picture
+
+pub type Heard = Rumble | Rustle(f32) | Up | Ping | Thud
+
+// A row that was read, on its way out of the window.
+pub type Leaving {
+    id: u32,
+    x: f32,
+    y: f32,
+    t: f32,
+}
+
+// The pile as it was when the button was pressed.
+pub type Shot {
+    pixels: List[u32],
+    width: u32,
+    height: u32,
+    w: f32,
+    h: f32,
+    vw: f32,
+    vh: f32,
+    read: u64,
+    marked: u64,
+    took: f32,
+    replies: bool,
+}
+
+pub type Inbox {
+    stage: Stage,
+    t: f32,
+    vw: f32,
+    vh: f32,
+    // They are replies to everyone.
+    replies: bool,
+    writers: List[mail.Writer],
+    scroll: f32,
+    // Read in the list, the newest first.
+    gone: List[u32],
+    leaving: List[Leaving],
+    note: Note,
+    poured: u32,
+    // Read by hand, and marked by the button.
+    read: u64,
+    marked: u64,
+    took: f32,
+    wave: f32,
+    pile: pile.Pile,
+    // Where the pointer was last, whether it is anywhere, and how long ago it moved.
+    x: f32,
+    y: f32,
+    seen: bool,
+    idle: f32,
+    // Whether the pointer is over the window at all.
+    inside: bool,
+    // How far it was dragged since it was pressed on the list.
+    dragged: f32,
+    // The button is dug out.
+    found: bool,
+    // The message held up to read.
+    held: Option[u32],
+    held_t: f32,
+    rustled: f32,
+    // How many replies went back and forth.
+    thread: u64,
+    landed: bool,
+    shot: Option[Shot],
+    heard: List[Heard],
+    still: bool,
+}
+
+pub fn inbox_new() -> Inbox {
+    Inbox(
+        stage: Tidy,
+        t: 0.0f32,
+        vw: 0.0f32,
+        vh: 0.0f32,
+        replies: false,
+        writers: mail.writers(),
+        scroll: 0.0f32,
+        gone: list.new(),
+        leaving: list.new(),
+        note: Showing,
+        poured: 0,
+        read: 0,
+        marked: 0,
+        took: 0.0f32,
+        wave: 0.0f32,
+        pile: pile.pile_new(),
+        x: 0.0f32,
+        y: 0.0f32,
+        seen: false,
+        idle: 9.0f32,
+        inside: false,
+        dragged: 0.0f32,
+        found: false,
+        held: None,
+        held_t: 9.0f32,
+        rustled: 9.0f32,
+        thread: 0,
+        landed: false,
+        shot: None,
+        heard: list.new(),
+        still: false,
+    )
+}
+
+// ---- the window ---------------------------------------------------------------------
+
+pub const FOOT: f32 = 92.0
+
+pub const BUTTON: f32 = 34.0
+
+pub type Frame {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    list_h: f32,
+    row: f32,
+    rows: u64,
+    roomy: bool,
+}
+
+pub fn frame(vw: f32, vh: f32) -> Frame noalloc {
+    let w = num.lo(vw - 24.0f32, 600.0f32)
+    let roomy = !num.lt(w, 430.0f32)
+    let row = if roomy {
+        36.0f32
+    } else {
+        48.0f32
+    }
+    let y = num.hi(62.0f32, vh * 0.1f32)
+    let room = vh * 0.7f32 - y - terms.TITLE - FOOT
+    let rows = num.clamp(float.floor(room / row), 2.0f32, 14.0f32)
+    let list_h = rows * row
+    Frame(
+        x: float.round((vw - w) * 0.5f32),
+        y: float.round(y),
+        w: w,
+        h: terms.TITLE + list_h + FOOT,
+        list_h: list_h,
+        row: row,
+        rows: int.widen(num.whole(rows)),
+        roomy: roomy,
+    )
+}
+
+pub const MARK_W: f32 = 142.0
+
+// Where the button is that marks them all as read.
+pub fn mark_at(f: Frame) -> (f32, f32) noalloc {
+    (f.x + f.w - MARK_W - 16.0f32, f.y + f.h - FOOT + 42.0f32)
+}
+
+// ---- how many -------------------------------------------------------------------------
+
+pub fn unread(b: Inbox) -> u64 noalloc {
+    match b.stage {
+        Lifting => b.pile.settled,
+        Quiet => 0,
+        Answered => if b.landed {
+            1
+        } else {
+            0
+        },
+        _ => int.widen(mail.TOTAL) - b.read,
+    }
+}
+
+// How tall a row is while there are more and more of them.
+pub fn row_now(b: Inbox, f: Frame) -> f32 noalloc {
+    if b.stage != Opening {
+        return f.row
+    }
+    let k = num.smooth(0.0f32, OPENING * 0.9f32, b.t)
+    let least = 2.0f32 / f.row
+    f.row * float.narrow(std.float.exp(std.float.ln(float.widen(least)) * float.widen(k)))
+}
+
+pub fn shown(b: Inbox, f: Frame) -> u64 noalloc {
+    match b.stage {
+        Tidy => f.rows,
+        Opening => int.widen(num.whole(f.list_h / row_now(b, f))),
+        Pouring => std.order.max(int.widen(b.poured), int.widen(num.whole(f.list_h * 0.5f32))),
+        _ => int.widen(mail.TOTAL),
+    }
+}
+
+fn left(b: Inbox) -> u64 noalloc {
+    int.widen(mail.TOTAL) - list.len(b.gone)
+}
+
+// The message in row `i` of all, the newest first.
+pub fn id_at(b: Inbox, i: u64) -> u32 noalloc {
+    let n: u32 = int.narrow(i)
+    let mut id = mail.TOTAL - 1 - n
+    for g in b.gone {
+        if g >= id && id > 0 {
+            id -= 1
+        }
+    }
+    id
+}
+
+pub fn scroll_most(b: Inbox, f: Frame) -> f32 noalloc {
+    num.of_u64(left(b)) * f.row - f.list_h
+}
+
+pub fn wheel(mut b: Inbox, dy: f32) noalloc {
+    if b.stage == Tidy {
+        b.scroll = num.clamp(b.scroll - dy, 0.0f32, scroll_most(b, frame(b.vw, b.vh)))
+    }
+}
+
+// The row under a place in the window, if it is one.
+pub fn row_at(b: Inbox, x: f32, y: f32) -> Option[u32] noalloc {
+    let f = frame(b.vw, b.vh)
+    let top = f.y + terms.TITLE
+    if b.stage != Tidy
+        || num.lt(x, f.x)
+        || num.gt(x, f.x + f.w)
+        || num.lt(y, top)
+        || !num.lt(y, top + f.list_h) {
+        return None
+    }
+    let i = down((y - top + b.scroll) / f.row)
+    if i < left(b) {
+        Some(id_at(b, i))
+    } else {
+        None
+    }
+}
+
+// The list is dragged to scroll it and let go without a drag to open what is there.
+pub fn drag_list(mut b: Inbox, dx: f32, dy: f32) noalloc {
+    let far = float.abs(dx) + float.abs(dy)
+    b.dragged = if num.lt(far, 0.0001f32) {
+        0.0f32
+    } else {
+        b.dragged + far
+    }
+    if num.gt(b.dragged, 6.0f32) {
+        wheel(mut b, dy)
+    }
+}
+
+pub fn drop_list(mut b: Inbox) {
+    if num.gt(b.dragged, 6.0f32) {
+        return
+    }
+    if let Some(id) = row_at(b, b.x, b.y) {
+        open(mut b, id)
+    }
+}
+
+// Whether the button can be pressed.
+pub fn reachable(b: Inbox) -> bool noalloc {
+    b.stage == Tidy || (b.stage == Buried && b.found)
+}
+
+// Finds the button once most of it is out, and loses it when nearly all of it is under again.
+fn look(mut b: Inbox) {
+    let (x, y) = mark_at(frame(b.vw, b.vh))
+    let under = pile.cover(b.pile, x, y, MARK_W, BUTTON)
+    if !b.found && num.lt(under, 0.3f32) {
+        b.found = true
+        list.push(mut b.heard, Ping)
+    } else if num.gt(under, 0.85f32) {
+        b.found = false
+    }
+}
+
+// ---- what is done to it -----------------------------------------------------------------
+
+fn enter(mut b: Inbox, s: Stage) noalloc {
+    b.stage = s
+    b.t = 0.0f32
+}
+
+pub fn update(mut b: Inbox, msg: Msg) {
+    match msg {
+        Open(id) => {
+            if b.stage == Tidy {
+                open(mut b, id)
+            }
+        },
+        ShowAll => {
+            if b.stage == Tidy {
+                enter(mut b, Opening)
+                b.note = Showing
+                pile.dress(mut b.pile, false)
+            }
+        },
+        Mark => {
+            if b.stage == Tidy {
+                b.note = Refused
+                list.push(mut b.heard, Thud)
+            } else if b.stage == Buried {
+                enter(mut b, Lifting)
+                b.wave = 0.0f32
+                b.held = None
+                list.push(mut b.heard, Up)
+            }
+        },
+        Reply => {
+            if b.stage == Answered && b.landed {
+                b.thread += 1
+                b.landed = false
+                enter(mut b, Answered)
+                list.push(mut b.heard, Ping)
+            }
+        },
+        ReplyAll => {
+            if b.stage == Answered && b.landed {
+                b.replies = true
+                b.writers = mail.repliers()
+                b.read = 0
+                b.poured = 0
+                b.held = None
+                b.landed = false
+                list.clear(mut b.gone)
+                pile.dress(mut b.pile, true)
+                enter(mut b, Pouring)
+                list.push(mut b.heard, Rumble)
+            }
+        },
+        Picture => {},
+    }
+}
+
+fn open(mut b: Inbox, id: u32) {
+    let f = frame(b.vw, b.vh)
+    for i in 0 .. f.rows + 1 {
+        let at = down(b.scroll / f.row) + i
+        if at < left(b) && id_at(b, at) == id {
+            let y = num.of_u64(at) * f.row - b.scroll
+            if !b.still {
+                list.push(
+                    mut b.leaving,
+                    Leaving(id: id, x: f.x, y: f.y + terms.TITLE + y, t: 0.0f32),
+                )
+            }
+            let mut k = 0u64
+            while k < list.len(b.gone) && b.gone[k] > id {
+                k += 1
+            }
+            list.insert(mut b.gone, k, id)
+            b.read += 1
+            b.note = Showing
+            b.scroll = num.lo(b.scroll, scroll_most(b, f))
+            list.push(mut b.heard, Rustle(0.5f32))
+            return
+        }
+    }
+}
+
+fn down(x: f32) -> u64 noalloc {
+    int.widen(num.whole(float.floor(x)))
+}
+
+// The pointer is at a place. `press` digs there even if it does not move.
+pub fn point(mut b: Inbox, x: f32, y: f32, press: bool) {
+    if press || !b.seen || num.gt(b.idle, 0.3f32) {
+        b.x = x
+        b.y = y
+    }
+    if b.stage == Buried {
+        dig(mut b, x, y, press)
+    }
+    b.idle = 0.0f32
+    b.x = x
+    b.y = y
+    b.seen = true
+}
+
+const REACH: f32 = 22.0
+
+// How many messages a person reads while the pointer moves one point. A narrow window holds the
+// same hundred thousand, only deeper.
+const SKIM: f32 = 4.0
+
+const SKIM_DEEP: f32 = 7.0
+
+fn dig(mut b: Inbox, x: f32, y: f32, press: bool) {
+    let far = num.hypot(x - b.x, y - b.y)
+    let n = std.order.min(1 + num.whole(far / 9.0f32), 60)
+    let skim = if num.lt(b.vw, 560.0f32) {
+        SKIM_DEEP
+    } else {
+        SKIM
+    }
+    let mut found = 0u64
+    if num.gt(far, 0.5f32) {
+        for i in 1u32 .. n + 1 {
+            let k = num.of_u32(i) / num.of_u32(n)
+            let most = skim * far / num.of_u32(n)
+            found += take_in(mut b, num.lerp(b.x, x, k), num.lerp(b.y, y, k), REACH, most)
+        }
+    }
+    if press {
+        found += take_in(mut b, x, y, REACH * 1.7f32, 260.0f32)
+    }
+    if found > 0 && num.gt(b.rustled, 0.055f32) {
+        b.rustled = 0.0f32
+        list.push(mut b.heard, Rustle(num.unit(x / num.hi(b.vw, 1.0f32))))
+    }
+}
+
+fn take_in(mut b: Inbox, x: f32, y: f32, far: f32, most: f32) -> u64 {
+    let (n, one) = pile.read(mut b.pile, x, y, far, most, b.still)
+    b.read += n
+    if option.is_some(one) && num.gt(b.held_t, 0.9f32) {
+        b.held = one
+        b.held_t = 0.0f32
+    }
+    n
+}
+
+// ---- time -----------------------------------------------------------------------------
+
+const OPENING: f32 = 2.4
+
+const POURING: f32 = 6.0
+
+pub const FALL: f32 = 0.5
+
+// The old message has to leave before the next comes.
+pub fn falls_at(b: Inbox) -> f32 noalloc {
+    if b.thread == 0 {
+        0.0f32
+    } else {
+        0.7f32
+    }
+}
+
+fn pour(mut b: Inbox) {
+    let f = frame(b.vw, b.vh)
+    let u = num.unit(b.t / POURING)
+    let goal = num.whole(num.of_u32(mail.TOTAL) * u * num.lerp(u, 1.0f32, u))
+    let tops = pile.tops(b.pile)
+    while b.poured < goal {
+        let id = b.poured
+        b.poured += 1
+        if is_gone(b, id) {
+            continue
+        }
+        let k = num.hash(id, 1, 851)
+        let j = num.hash(id, 2, 852)
+        let l = num.hash(id, 3, 853) - 0.5f32
+        if b.replies {
+            pile.throw(
+                mut b.pile,
+                id,
+                k * b.vw,
+                -10.0f32 - 30.0f32 * j,
+                l * 160.0f32,
+                200.0f32 + 500.0f32 * j,
+            )
+            continue
+        }
+        // Out over the lower edge, or over what lies there by now, each to a place of its own.
+        let x = f.x + 4.0f32 + k * (f.w - 8.0f32)
+        let out = f.y + terms.TITLE + f.list_h * (0.8f32 + 0.2f32 * num.hash(id, 4, 854))
+        let crest = pile.surface(b.pile, tops, x) - 24.0f32
+        let y = num.hi(num.lo(out, crest), 0.0f32)
+        // Two places to land, and the lower one is where it goes: the pile stays broad.
+        let near = b.vw * 0.5f32 + (j - 0.5f32) * num.hi(1.3f32 * f.w, b.vw * 0.94f32)
+        let wide = (l + 0.5f32) * b.vw
+        let to = if num.lt(pile.surface(b.pile, tops, near), pile.surface(b.pile, tops, wide)) {
+            wide
+        } else {
+            near
+        }
+        let top = num.hi(pile.surface(b.pile, tops, to), y)
+        // Out of the window it falls, and off the top of the pile it has to be thrown.
+        let k2 = num.hash(id, 5, 855)
+        let up = if num.lt(crest, out) {
+            380.0f32 + 260.0f32 * k2
+        } else {
+            60.0f32 + 240.0f32 * k2
+        }
+        let long = (up + float.sqrt(up * up + 2.0f32 * pile.HEAVY * (top - y))) / pile.HEAVY
+        pile.throw(mut b.pile, id, x, y, (to - x) / long, -up)
+    }
+}
+
+fn is_gone(b: Inbox, id: u32) -> bool noalloc {
+    for g in b.gone {
+        if g == id {
+            return true
+        }
+    }
+    false
+}
+
+fn snap(b: Inbox, p: pile.Pile, images: ui_core.image.ImageStore) -> Shot {
+    let (w, h) = pile.size(p)
+    let n = p.cols * p.cw * p.rows * p.ch
+    let mut pixels: List[u32] = list.with_capacity(n)
+    for i in p.base .. p.base + n {
+        list.push(mut pixels, images.pixels[i])
+    }
+    Shot(
+        pixels: take pixels,
+        width: int.narrow(p.cols * p.cw),
+        height: int.narrow(p.rows * p.ch),
+        w: w,
+        h: h,
+        vw: b.vw,
+        vh: b.vh,
+        read: b.read,
+        marked: int.widen(mail.TOTAL) - b.read,
+        took: b.took,
+        replies: b.replies,
+    )
+}
+
+fn tick(mut b: Inbox, images: ui_core.image.ImageStore, dt: f32) {
+    b.t += dt
+    b.idle += dt
+    b.held_t += dt
+    b.rustled += dt
+    for i in 0 .. list.len(b.leaving) {
+        b.leaving[i].t += dt
+        let t = b.leaving[i].t
+        b.leaving[i].y -= 460.0f32 * t * dt
+        b.leaving[i].x += 40.0f32 * num.sin(t * 5.0f32) * dt
+    }
+    while list.len(b.leaving) > 0 && num.lt(b.leaving[0].y, -60.0f32) {
+        let _ = list.remove(mut b.leaving, 0)
+    }
+    match b.stage {
+        Opening => {
+            if num.gt(b.t, OPENING) || b.still {
+                enter(mut b, Pouring)
+                list.push(mut b.heard, Rumble)
+            }
+        },
+        Pouring => {
+            if b.still {
+                let mut ids: List[u32] = list.with_capacity(int.widen(mail.TOTAL))
+                for id in b.poured .. mail.TOTAL {
+                    if !is_gone(b, id) {
+                        list.push(mut ids, id)
+                    }
+                }
+                b.poured = mail.TOTAL
+                pile.lay(mut b.pile, ids)
+            }
+            pour(mut b)
+            if b.poured == mail.TOTAL && (num.gt(b.t, POURING + 0.8f32) || b.still) {
+                enter(mut b, Buried)
+                b.note = All
+                b.took = 0.0f32
+                b.idle = 9.0f32
+                b.found = false
+            }
+        },
+        Buried => {
+            b.took += dt
+            look(mut b)
+        },
+        Lifting => {
+            if num.gt(dt, b.t - dt * 0.5f32) {
+                b.shot = Some(snap(b, b.pile, images))
+                b.marked = int.widen(mail.TOTAL) - b.read
+            }
+            let f = frame(b.vw, b.vh)
+            let (x, y) = mark_at(f)
+            b.wave += (260.0f32 + 900.0f32 * b.t) * dt
+            pile.lift(mut b.pile, x + MARK_W * 0.5f32, y + BUTTON * 0.5f32, b.wave)
+            if b.still {
+                pile.clear(mut b.pile)
+            }
+            if b.pile.settled == 0 && list.len(b.pile.air) == 0 {
+                enter(mut b, Quiet)
+            }
+        },
+        Quiet => {
+            if num.gt(b.t, 2.2f32) {
+                enter(mut b, Answered)
+                b.thread = 0
+                b.landed = false
+            }
+        },
+        Answered => {
+            if !b.landed && (b.still || num.gt(b.t, falls_at(b) + FALL)) {
+                b.landed = true
+                list.push(mut b.heard, Thud)
+            }
+        },
+        Tidy => {},
+    }
+    if b.stage != Tidy && b.stage != Opening {
+        pile.step(mut b.pile, dt)
+    }
+}
+
+// Runs it for `ticks` steps of `dt` and brings its picture up to date. True while there is more
+// to come without any input.
+pub fn advance(
+    mut b: Inbox,
+    mut images: ui_core.image.ImageStore,
+    vw: f32,
+    vh: f32,
+    scale: f32,
+    ticks: u64,
+    dt: f32,
+) -> bool {
+    b.vw = vw
+    b.vh = vh
+    pile.fit(mut b.pile, mut images, vw, vh, scale)
+    b.scroll = num.clamp(b.scroll, 0.0f32, scroll_most(b, frame(vw, vh)))
+    for _ in 0 .. ticks {
+        tick(mut b, images, dt)
+    }
+    pile.paint(mut b.pile, mut images)
+    // An answer that landed still settles for a moment.
+    let settling = b.stage == Answered && num.lt(b.t, falls_at(b) + FALL + 0.6f32)
+    let waits = b.stage == Tidy
+        || b.stage == Answered
+        || (b.stage == Buried && num.gt(b.idle, 3.0f32))
+    !waits || settling || list.len(b.leaving) > 0 || pile.moving(b.pile)
+}

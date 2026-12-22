@@ -10,18 +10,6 @@ fn tenths(v: f32) -> String {
     "\(n / 10).\(n % 10)"
 }
 
-fn grouped(n: u64) -> String {
-    let mut s = string.new()
-    if n >= 1000 {
-        std.string.push_uint(mut s, n / 1000, 10, 1, '0')
-        string.push(mut s, ",")
-        std.string.push_uint(mut s, n % 1000, 10, 3, '0')
-    } else {
-        std.string.push_uint(mut s, n, 10, 1, '0')
-    }
-    s
-}
-
 fn row(st: play.State, pal: palette.Palette, take name: String, take value: String) -> Node {
     ui_core.vnode.row(
         [H(20.0), JustifyContent(JustifyBetween), AlignItems(AlignCenter)],
@@ -72,7 +60,7 @@ fn pick(st: play.State, pal: palette.Palette, i: u64, rams: u32) -> Node {
     ui_core.vnode.named(
         ui_core.vnode.button(
             ui_core.vnode.key_indexed("rams", i),
-            grouped(int.widen(rams)),
+            mail.thousands(int.widen(rams)),
             [
                 WGrow(1.0),
                 H(24.0),
@@ -119,7 +107,7 @@ fn inside(st: play.State, pal: palette.Palette, th: ui_widgets.theme.Theme) -> L
             [H(34.0), Gap(5.0), AlignItems(AlignEnd)],
             [
                 ui_core.vnode.text_v(
-                    grouped(st.dials.meter.fps),
+                    mail.thousands(st.dials.meter.fps),
                     [FontSize(28.0), FontId(st.fonts.black), TextColor(pal.ink), NoWrap],
                 ),
                 ui_core.vnode.text_v(
@@ -138,10 +126,10 @@ fn inside(st: play.State, pal: palette.Palette, th: ui_widgets.theme.Theme) -> L
         ui_core.vnode.box_v([H(6.0)], list.new()),
         row(st, pal, "App time a frame", "\(tenths(st.dials.work_ms)) ms"),
         row(st, pal, "Slowest lately", "\(tenths(st.dials.longest_ms)) ms"),
-        row(st, pal, "Shapes on screen", grouped(int.widen(st.dials.shapes))),
-        row(st, pal, "Parts laid out", grouped(st.dials.laid_out)),
-        row(st, pal, "Parts redrawn", grouped(st.dials.painted)),
-        row(st, pal, "Parts reused", grouped(st.dials.copied)),
+        row(st, pal, "Shapes on screen", mail.thousands(int.widen(st.dials.shapes))),
+        row(st, pal, "Parts laid out", mail.thousands(st.dials.laid_out)),
+        row(st, pal, "Parts redrawn", mail.thousands(st.dials.painted)),
+        row(st, pal, "Parts reused", mail.thousands(st.dials.copied)),
         row(st, pal, "Drawn with", string.from(st.dials.drawn_by)),
     ]
     if st.phase != Office {

@@ -1104,7 +1104,6 @@ fn critter(st: play.State, kind: u64) -> ui_core.vnode.Element[play.Msg] {
     list.push(
         mut kids,
         parts.holding(
-            play.KEY_CARD + kind,
             0.0f32,
             0.0f32,
             ui_core.vnode.keyed_box(play.KEY_CARD + kind, ops, [control(st, pal, th, kind)]),
@@ -1296,10 +1295,10 @@ fn sign(
     let x = st.field.w - wide - 26.0f32
     let y = st.field.top + 18.0f32
     parts.holding(
-        play.KEY_SIGN + 0x1000000,
         x,
         y - 62.0f32,
-        ui_core.vnode.box_v(
+        ui_core.vnode.keyed_box(
+            ui_core.vnode.key_str("sign"),
             [W(wide), H(62.0), NoPointerSelf],
             [
                 parts.at(
@@ -1308,7 +1307,6 @@ fn sign(
                     [W(4.0), H(56.0), Radius(1.0), Bg(pal.ink)],
                 ),
                 parts.holding(
-                    play.KEY_SIGN,
                     0.0f32,
                     0.0f32,
                     ui_core.vnode.button(
@@ -1621,6 +1619,8 @@ pub fn picture(
     let plain = !num.gt(st.open, 0.001f32)
     if st.tab == Terms && !st.next {
         contract.picture(mut kids, st, st.terms, pal, mut reg, false)
+    } else if st.tab == Inbox && !st.next {
+        mailbox.picture(mut kids, st, st.inbox, pal)
     } else {
         if !plain {
             sky(mut kids, st, pal)
@@ -1716,11 +1716,12 @@ pub fn boast(of: play.Sitter) -> (String, String) {
             },
             "terms.png",
         ),
+        Heap(s) => (mailbox.boast(s), "inbox.png"),
     }
 }
 
 // The name of the thing and where to find it, along the bottom.
-fn ribbon(
+pub fn ribbon(
     mut kids: List[ui_core.vnode.Element[play.Msg]],
     st: play.State,
     pal: palette.Palette,

@@ -1,0 +1,331 @@
+// What the messages say. A message is a number: who wrote it, about what and when all follow
+// from that, so a hundred thousand of them take no room at all.
+
+pub const TOTAL: u32 = 100000
+
+pub type Letter {
+    from: String,
+    about: String,
+    date: String,
+}
+
+pub type Writer {
+    name: String,
+    lines: List[String],
+}
+
+fn writer(take name: String, take lines: List[String]) -> Writer {
+    Writer(name: take name, lines: take lines)
+}
+
+// The controls from the first page and the clauses from the second write in like anyone else.
+pub fn writers() -> List[Writer] {
+    [
+        writer(
+            "Time",
+            [
+                "Your three o’clock is now at four",
+                "It is later than you think",
+                "Moved our catch-up to midnight",
+                "Quick question (24 hours)",
+            ],
+        ),
+        writer(
+            "Gravity",
+            [
+                "Getting this down in writing",
+                "Falling behind on this",
+                "It would be good to touch ground",
+                "I am on. I am always on",
+            ],
+        ),
+        writer("OK", ["OK", "OK?", "Re: OK", "Re: Re: OK", "Not OK"]),
+        writer(
+            "Wind",
+            [
+                "Fw: Fw: Fw: Fw: Fw:",
+                "Passing this along",
+                "Blowing this up a little",
+                "Which way are we going on this?",
+            ],
+        ),
+        writer(
+            "Legs",
+            [
+                "Running late",
+                "Can we walk and talk?",
+                "Four of us can make it",
+                "Stepping out for a bit",
+            ],
+        ),
+        writer("Dye", ["Thoughts on this red?", "A different red", "The first red, on reflection"]),
+        writer("Wool", ["Please choose one", "You chose Fluffy. Please confirm", "Shearing day"]),
+        writer(
+            "The Shepherd",
+            [
+                "Has anyone seen eight controls?",
+                "That’ll do",
+                "Counting everyone tomorrow. Bring coffee",
+                "Gate was left open AGAIN",
+            ],
+        ),
+        writer(
+            "Clause 4",
+            [
+                "You struck me out. I am fine",
+                "The window shall remain rectangular",
+                "Is it sagging? I only ask",
+            ],
+        ),
+        writer(
+            "A Sheep",
+            [
+                "I ate the attachment",
+                "I ate the other attachment",
+                "Is there more agreement?",
+                "(no subject)",
+            ],
+        ),
+        writer(
+            "Facilities",
+            [
+                "Whoever took the fence, please return it",
+                "The fridge. Final warning",
+                "The fridge. Really final warning",
+                "Lift is out. Stairs are also out",
+                "Free cake in the kitchen",
+                "Re: Free cake (it is gone)",
+            ],
+        ),
+        writer(
+            "Newsletter",
+            [
+                "10 ways to reach inbox zero",
+                "We miss you",
+                "Is this goodbye?",
+                "You have been re-subscribed",
+                "Our unsubscribe page has moved",
+            ],
+        ),
+        writer(
+            "No-Reply",
+            [
+                "Please reply",
+                "Why won’t you reply?",
+                "This message needs no reply",
+                "Your ticket was closed",
+            ],
+        ),
+        writer(
+            "Finance",
+            [
+                "Invoice 4471 (overdue)",
+                "Invoice 4471 (still overdue)",
+                "Per my last invoice",
+                "Receipt for one (1) window",
+            ],
+        ),
+        writer(
+            "People Team",
+            [
+                "Fun is mandatory this Friday",
+                "Reminder: reminder training",
+                "You have 1 overdue wellbeing module",
+                "We are a flock",
+            ],
+        ),
+        writer(
+            "Calendar",
+            [
+                "Invitation: Meeting about the meetings",
+                "Updated invitation: Quick sync (9 h)",
+                "Canceled: Lunch",
+                "Declined: Your invitation to decline",
+            ],
+        ),
+        writer(
+            "Printer, 2nd floor",
+            [
+                "Out of cyan",
+                "Out of cyan. This page is black",
+                "Paper jam",
+                "I printed all your mail",
+            ],
+        ),
+        writer(
+            "Password Service",
+            [
+                "Your password expires in 14 days",
+                "Your password expires in 13 days",
+                "New password must not be a sheep",
+                "Was this you?",
+                "Was this also you?",
+            ],
+        ),
+        writer(
+            "IT",
+            [
+                "Planned email outage (by email)",
+                "Did you get our last message?",
+                "Outage resolved",
+                "Outage resolved, again",
+                "Have you tried unticking it?",
+            ],
+        ),
+        writer(
+            "Survey",
+            [
+                "How did we do?",
+                "How did we do at asking?",
+                "One last question",
+                "One more last question",
+            ],
+        ),
+        writer(
+            "Parcel",
+            [
+                "Your parcel is 8,412 stops away",
+                "We came while you blinked",
+                "Left with a neighbour (a sheep)",
+            ],
+        ),
+        writer("Backup", ["Backup completed", "Backup completed", "Backup of backup completed"]),
+        writer(
+            "Mum",
+            [
+                "are you eating",
+                "how do i open a pdf",
+                "Fw: funny sheep!!!",
+                "call me. nothing is wrong",
+            ],
+        ),
+    ]
+}
+
+// What comes back when somebody replies to everyone.
+pub fn repliers() -> List[Writer] {
+    let all: List[
+        String,
+    ] = [
+        "Please remove me from this list",
+        "Me too",
+        "Please stop replying to all",
+        "STOP REPLYING TO ALL",
+        "Replying to all to say: don’t reply to all",
+        "Who are all these people?",
+        "Unsubscribe",
+        "+1",
+        "Thanks!",
+        "I think this was meant for someone else",
+        "Out of office, and glad of it",
+        "Can everyone see this?",
+        "Yes",
+        "Congratulations! (What for?)",
+    ]
+    let mut out: List[Writer] = list.new()
+    for take w in writers() {
+        list.push(mut out, Writer(name: string.from(w.name), lines: clone(all)))
+    }
+    out
+}
+
+const MONTHS: String = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+// The first came on 2 March 2009. A message is a number of days after that.
+const DAYS: u64 = 6502
+
+fn leap(y: u32) -> bool noalloc {
+    y % 4 == 0
+}
+
+fn month_long(m: u64, y: u32) -> u64 noalloc {
+    if m == 1 {
+        if leap(y) {
+            29
+        } else {
+            28
+        }
+    } else if m == 3 || m == 5 || m == 8 || m == 10 {
+        30
+    } else {
+        31
+    }
+}
+
+pub fn date(id: u32) -> String {
+    let at: u64 = int.widen(id)
+    if id + 9 > TOTAL {
+        return "Today"
+    }
+    let mut left = 1 + at * DAYS / 100000
+    let mut m = 2u64
+    let mut y = 2009u32
+    while left >= month_long(m, y) {
+        left -= month_long(m, y)
+        m += 1
+        if m == 12 {
+            m = 0
+            y += 1
+        }
+    }
+    "\(left + 1) \(string.slice(MONTHS, m * 3, m * 3 + 3)) \(y)"
+}
+
+// Which year's colour a message has.
+pub fn year(id: u32) -> u32 noalloc {
+    (id * 6502 / 100000 + 60) / 365
+}
+
+pub fn letter(all: List[Writer], id: u32, replies: bool) -> Letter {
+    if id == 0 && !replies {
+        return Letter(from: "Postmaster", about: "Welcome to your new inbox", date: date(0))
+    }
+    let n = list.len(all)
+    let who: u64 = int
+        .widen(num.whole(float.floor(num.hash(id, 1, 811) * num.of_u64(n) * 0.9999f32)))
+    let w = all[who]
+    let m = list.len(w.lines)
+    let what: u64 = int
+        .widen(num.whole(float.floor(num.hash(id, 2, 812) * num.of_u64(m) * 0.9999f32)))
+    Letter(
+        from: string.from(w.name),
+        about: string.from(w.lines[what]),
+        date: if replies {
+            "Now"
+        } else {
+            date(id)
+        },
+    )
+}
+
+// ---- after the last one ----------------------------------------------------------
+
+// The one that comes once there are none, and what is said back to each reply.
+pub fn thanks(n: u64) -> String {
+    let all: List[
+        String,
+    ] = [
+        "Congratulations on reaching zero! We all wanted to be the first to say so.",
+        "No, thank you!",
+        "Don’t mention it.",
+        "You mentioned it.",
+        "Great. Let’s leave it there.",
+        "Agreed.",
+        "Glad we agree.",
+        "This thread is now a meeting.",
+        "Nobody reads this mailbox. (Hello!)",
+    ]
+    string.from(all[std.order.min(n, list.len(all) - 1)])
+}
+
+pub fn thousands(n: u64) -> String {
+    let mut s = string.new()
+    if n >= 1000 {
+        std.string.push_uint(mut s, n / 1000, 10, 1, '0')
+        string.push(mut s, ",")
+        std.string.push_uint(mut s, n % 1000, 10, 3, '0')
+    } else {
+        std.string.push_uint(mut s, n, 10, 1, '0')
+    }
+    s
+}

@@ -1,7 +1,7 @@
 // Plays the app in a real browser with a real pointer: lets the controls out, follows one into
 // a second window and back, herds the Time slider through the gate, drags it to midnight and
 // looks at the sky, carries the rest home, and sends the picture. Before that it strikes a clause
-// from the Terms, writes its own, agrees and keeps a copy.
+// from the Terms, writes its own, agrees and keeps a copy, and empties an Inbox of 100,000.
 //
 //   CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 [pictures-dir]
 //
@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const [url, pictures] = process.argv.slice(2);
-// PART=terms plays the Terms, PART=next the two windows, PART=round the rest. Without it, all.
+// PART=terms plays the Terms, PART=inbox the Inbox, PART=next the two windows, PART=round the
+// rest. Without it, all.
 const part = (name) => (process.env.PART ?? name) === name;
 let [W, H] = (process.env.SIZE ?? '1240x800').split('x').map(Number);
 if (!url || !process.env.CHROME) throw new Error('usage: CHROME=… node check/web.mjs URL [pictures-dir]');
@@ -116,7 +117,7 @@ try {
     for (const e of document.querySelectorAll('#a11y-root [role="${role}"]')) {
       if ((e.getAttribute('aria-label') ?? '').startsWith(${JSON.stringify(name)})) {
         const r = e.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, now: e.getAttribute('aria-valuenow') };
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, now: e.getAttribute('aria-valuenow'), name: e.getAttribute('aria-label') };
       }
     }
     return null;
@@ -179,6 +180,8 @@ try {
   [W, H] = await run('[innerWidth, innerHeight]');
   await wait(300);
   await shoot('web-1-office');
+  const kept = await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "r", code: "KeyR", ctrlKey: true, bubbles: true, cancelable: true }))');
+  expect('Ctrl+R is left to the browser', kept);
 
   if (part('terms')) {
     const tab = await find('tab', 'Terms');
@@ -221,6 +224,57 @@ try {
     const general = await find('tab', 'General');
     await click(general.x, general.y);
     await wait(500);
+  }
+
+  if (part('inbox')) {
+    await run('window.draw = 0');
+    const tab = await find('tab', 'Inbox');
+    await click(tab.x, tab.y);
+    await wait(300);
+    const unread = async () => Number(((await find('tab', 'Inbox')).name.match(/[\d,]+/)?.[0] ?? '0').replace(/,/g, ''));
+    const mark = await find('button', 'Mark all as read');
+    await click(mark.x, mark.y);
+    const all = await find('button', 'Show all');
+    await click(all.x, all.y);
+    await wait(2500);
+    const shown = await run('new Promise((done) => { let n = 0; const from = performance.now(); const f = (now) => (now - from > 2000 ? done(Math.round(n / (now - from) * 1000)) : (n++, requestAnimationFrame(f))); requestAnimationFrame(f); })');
+    console.log(`     ${shown} frames a second while they pour`);
+    await wait(6500);
+    const full = await unread();
+    await shoot('web-i1-buried');
+    await click(mark.x, mark.y);
+    await wait(300);
+    expect(`the pile covers the button: ${full} unread`, full > 99900 && (await unread()) > 99000);
+
+    // Digs where the button is until it can be pressed.
+    const began = performance.now();
+    let letter = null;
+    for (let i = 0; !letter && performance.now() - began < 60000; i++) {
+      await pointer('mouseMoved', mark.x + 78 * Math.sin(i * 0.19), mark.y - 11 + 34 * Math.sin(i * 0.053));
+      await frames(1);
+      if (i % 60 === 59) {
+        const left = await unread();
+        await click(mark.x, mark.y);
+        await wait(500);
+        if (left - (await unread()) > 5000) letter = left;
+      }
+    }
+    expect(`digging gets down to it, ${letter} still unread`, letter > 50000 && letter < full);
+    await shoot('web-i2-lifting');
+    let reply = null;
+    for (let i = 0; i < 150 && !reply; i++) {
+      await wait(100);
+      reply = await find('button', 'Reply all');
+    }
+    await wait(1200);
+    await pointer('mouseMoved', reply.x, reply.y);
+    await shoot('web-i3-letter');
+    expect('then everyone writes', reply && (await unread()) === 1);
+    await download(await find('button', 'Send the picture'), 'inbox.png');
+    const general = await find('tab', 'General');
+    await click(general.x, general.y);
+    await wait(500);
+    await run('window.draw = 1');
   }
 
   const before = await find('slider', 'Time');

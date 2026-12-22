@@ -1,0 +1,735 @@
+// A hundred thousand messages with weight. Each lies in a cell of a grid that behaves like dry
+// sand, or is on its way through the air, and each is drawn: the whole pile is one picture whose
+// pixels are written here.
+
+pub type Grain {
+    id: u32,
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    // It has been read, so it has no weight.
+    up: bool,
+}
+
+pub type Pile {
+    vw: f32,
+    vh: f32,
+    scale: f32,
+    cols: u64,
+    rows: u64,
+    // The size of a cell in the picture's own pixels, and of one of those in points.
+    cw: u64,
+    ch: u64,
+    unit: f32,
+    // How many cells lower the next column has to be for a message to slide down to it.
+    steep: u64,
+    // A message's number and one more, or 0 for none.
+    cells: List[u32],
+    // Parts of the grid, `PART` cells a side, where something may move soon.
+    awake: List[u8],
+    parts_across: u64,
+    // Rows of cells whose pixels are not what they should be.
+    stale: List[bool],
+    air: List[Grain],
+    settled: u64,
+    tints: List[u32],
+    shades: List[u32],
+    // The picture's number, where its pixels start, and how many there were in the store when it
+    // was last changed.
+    image: u32,
+    base: u64,
+    stored: u64,
+    turn: u32,
+}
+
+const PART: u64 = 16
+
+// The most pixels in the picture: all of them are sent to the graphics card for every frame.
+const PIXELS: u64 = 1100000
+
+pub const HEAVY: f32 = 1500.0
+
+pub fn pile_new() -> Pile {
+    Pile(
+        vw: 0.0f32,
+        vh: 0.0f32,
+        scale: 1.0f32,
+        cols: 0,
+        rows: 0,
+        cw: 1,
+        ch: 1,
+        unit: 1.0f32,
+        steep: 1,
+        cells: list.new(),
+        awake: list.new(),
+        parts_across: 0,
+        stale: list.new(),
+        air: list.new(),
+        settled: 0,
+        tints: list.new(),
+        shades: list.new(),
+        image: 0,
+        base: 0,
+        stored: 0,
+        turn: 0,
+    )
+}
+
+fn down_to(x: f32) -> u64 noalloc {
+    int.widen(num.whole(float.floor(x)))
+}
+
+// ---- colours ----------------------------------------------------------------------
+
+// One for each year, laid down like rock.
+fn layer(y: u32) -> u32 noalloc {
+    let k = y % 18
+    if k == 0 {
+        0x22362F
+    } else if k == 1 {
+        0x41584F
+    } else if k == 2 {
+        0xD9CFB4
+    } else if k == 3 {
+        0x8FA296
+    } else if k == 4 {
+        0x3E6074
+    } else if k == 5 {
+        0xE9DFC4
+    } else if k == 6 {
+        0xDC4026
+    } else if k == 7 {
+        0xF0B994
+    } else if k == 8 {
+        0x885B0B
+    } else if k == 9 {
+        0xE8C26A
+    } else if k == 10 {
+        0x2B4740
+    } else if k == 11 {
+        0x7FA79A
+    } else if k == 12 {
+        0xF3EDD9
+    } else if k == 13 {
+        0x5E8296
+    } else if k == 14 {
+        0xC5551F
+    } else if k == 15 {
+        0xEBD49A
+    } else if k == 16 {
+        0x184D40
+    } else {
+        0xD9E0D2
+    }
+}
+
+// Replies to everyone run hot.
+fn heat(k: f32) -> u32 noalloc {
+    if num.lt(k, 0.4f32) {
+        0xDC4026
+    } else if num.lt(k, 0.62f32) {
+        0xF07A52
+    } else if num.lt(k, 0.78f32) {
+        0xF2C9A8
+    } else if num.lt(k, 0.92f32) {
+        0xFFFEF9
+    } else {
+        0x192522
+    }
+}
+
+pub fn colour(id: u32, replies: bool) -> ui_core.geom.Color noalloc {
+    let k = num.hash(id, 3, 821)
+    let y = mail.year(id)
+    let hex = if replies {
+        heat(k)
+    } else if num.lt(k, 0.8f32) {
+        layer(y)
+    } else if num.lt(k, 0.93f32) {
+        layer(y + 1)
+    } else {
+        0xF3EDD9
+    }
+    let ground: u32 = if num.gt(num.hash(id, 4, 822), 0.5f32) {
+        0xFFFEF9
+    } else {
+        0x101A17
+    }
+    palette.mix(ui_core.geom.hex(hex), ui_core.geom.hex(ground), 0.13f32 * num.hash(id, 5, 823))
+}
+
+fn byte(x: f32) -> u32 noalloc {
+    num.whole(num.unit(x) * 255.0f32)
+}
+
+fn packed(c: ui_core.geom.Color) -> u32 noalloc {
+    byte(c.r) | (byte(c.g) << 8) | (byte(c.b) << 16) | 0xFF000000
+}
+
+pub fn dress(mut p: Pile, replies: bool) {
+    list.clear(mut p.tints)
+    list.clear(mut p.shades)
+    let ink = ui_core.geom.hex(0x101A17)
+    for id in 0u32 .. mail.TOTAL {
+        let c = colour(id, replies)
+        list.push(mut p.tints, packed(c))
+        list.push(mut p.shades, packed(palette.mix(c, ink, 0.24f32)))
+    }
+}
+
+// ---- the grid ---------------------------------------------------------------------
+
+// Fits the grid to a window so that all of them fill a little more than half of it, with cells
+// that are whole pixels. What lies there is laid out again.
+pub fn fit(mut p: Pile, mut images: ui_core.image.ImageStore, vw: f32, vh: f32, scale: f32) {
+    if p.image != 0 && float.eq(vw, p.vw) && float.eq(vh, p.vh) && float.eq(scale, p.scale) {
+        return
+    }
+    let mut kept: List[u32] = list.with_capacity(p.settled)
+    let mut i = list.len(p.cells)
+    while i > 0 {
+        i -= 1
+        if p.cells[i] != 0 {
+            list.push(mut kept, p.cells[i] - 1)
+        }
+    }
+    for g in p.air {
+        if !g.up {
+            list.push(mut kept, g.id)
+        }
+    }
+    p.vw = vw
+    p.vh = vh
+    p.scale = scale
+    let most = num.of_u64(PIXELS)
+    let all = vw * scale * vh * scale
+    // Picture pixels to one of the window's, along a side.
+    let mut fine = 1.0f32
+    while num.gt(all * fine * fine, most) {
+        fine = 1.0f32 / (1.0f32 / fine + 1.0f32)
+    }
+    while num.lt(all * fine * fine, 180000.0f32) {
+        fine += 1.0f32
+    }
+    p.unit = 1.0f32 / (scale * fine)
+    let each = num.whole(all * fine * fine * 0.55f32 / num.of_u32(mail.TOTAL))
+    let (cw, ch) = if each <= 1 {
+        (1u64, 1u64)
+    } else if each == 2 {
+        (2u64, 1u64)
+    } else if each == 3 {
+        (3u64, 1u64)
+    } else if each == 4 {
+        (2u64, 2u64)
+    } else {
+        (3u64, 2u64)
+    }
+    p.cw = cw
+    p.ch = ch
+    p.steep = int.widen(num.whole(1.15f32 * num.of_u64(cw) / num.of_u64(ch)))
+    p.cols = down_to(vw / p.unit / num.of_u64(cw)) + 1
+    p.rows = down_to(vh / p.unit / num.of_u64(ch))
+    p.cells = list.filled(p.cols * p.rows, 0u32)
+    p.stale = list.filled(p.rows, true)
+    p.parts_across = (p.cols + PART - 1) / PART
+    p.awake = list.filled(p.parts_across * ((p.rows + PART - 1) / PART), 0u8)
+    p.air = list.new()
+    p.settled = 0
+    lay(mut p, kept)
+
+    let need = p.cols * p.cw * p.rows * p.ch
+    if p.image == 0 {
+        p.base = list.len(images.pixels)
+        p.image = int.narrow(list.len(images.records) + 1)
+        list.push(
+            mut images.records,
+            ui_core.image.ImageRecord(
+                id: p.image,
+                width: 0,
+                height: 0,
+                pixel_base: int.narrow(p.base),
+            ),
+        )
+        for _ in 0 .. PIXELS + PIXELS / 8 {
+            list.push(mut images.pixels, 0u32)
+        }
+        p.stored = list.len(images.pixels)
+    }
+    if need > PIXELS + PIXELS / 8 {
+        fail("a pile of \(need) pixels")
+    }
+    let at: u64 = int.widen(p.image - 1)
+    images.records[at].width = int.narrow(p.cols * p.cw)
+    images.records[at].height = int.narrow(p.rows * p.ch)
+}
+
+// Lays messages down in level rows on whatever is there, the first at the bottom.
+pub fn lay(mut p: Pile, ids: List[u32]) {
+    let mut at = p.cols * p.rows
+    for id in ids {
+        while at > 0 && p.cells[at - 1] != 0 {
+            at -= 1
+        }
+        if at == 0 {
+            return
+        }
+        at -= 1
+        p.cells[at] = id + 1
+        p.settled += 1
+        p.stale[at / p.cols] = true
+    }
+}
+
+pub fn clear(mut p: Pile) noalloc {
+    for i in 0 .. list.len(p.cells) {
+        p.cells[i] = 0
+    }
+    for r in 0 .. p.rows {
+        p.stale[r] = true
+    }
+    list.clear(mut p.air)
+    p.settled = 0
+}
+
+fn wake(mut p: Pile, c: u64, r: u64) noalloc {
+    let left = if c > 0 {
+        (c - 1) / PART
+    } else {
+        0
+    }
+    let right = std.order.min(c + 1, p.cols - 1) / PART
+    let top = if r > 2 {
+        (r - 3) / PART
+    } else {
+        0
+    }
+    let low = std.order.min(r + 1, p.rows - 1) / PART
+    p.awake[top * p.parts_across + left] = 3
+    p.awake[top * p.parts_across + right] = 3
+    p.awake[low * p.parts_across + left] = 3
+    p.awake[low * p.parts_across + right] = 3
+}
+
+fn wide(p: Pile) -> f32 noalloc {
+    num.of_u64(p.cw) * p.unit
+}
+
+fn high(p: Pile) -> f32 noalloc {
+    num.of_u64(p.ch) * p.unit
+}
+
+// How far down what lies in each column begins, for `surface`.
+pub fn tops(p: Pile) -> List[u64] {
+    let mut out = list.filled(p.cols, p.rows)
+    let mut left = p.cols
+    for i in 0 .. list.len(p.cells) {
+        if left == 0 {
+            return out
+        }
+        if p.cells[i] != 0 && out[i % p.cols] == p.rows {
+            out[i % p.cols] = i / p.cols
+            left -= 1
+        }
+    }
+    out
+}
+
+pub fn surface(p: Pile, tops: List[u64], x: f32) -> f32 noalloc {
+    let c = std.order.min(down_to(num.hi(x, 0.0f32) / wide(p)), p.cols - 1)
+    num.of_u64(tops[c]) * high(p)
+}
+
+pub fn throw(mut p: Pile, id: u32, x: f32, y: f32, vx: f32, vy: f32) {
+    list.push(mut p.air, Grain(id: id, x: x, y: y, vx: vx, vy: vy, up: false))
+}
+
+// Lets go of the message at `i`, which is then in the air.
+fn loosen(mut p: Pile, i: u64, vx: f32, vy: f32, up: bool) {
+    let (c, r) = (i % p.cols, i / p.cols)
+    let g = Grain(
+        id: p.cells[i] - 1,
+        x: (num.of_u64(c) + 0.5f32) * wide(p),
+        y: (num.of_u64(r) + 0.5f32) * high(p),
+        vx: vx,
+        vy: vy,
+        up: up,
+    )
+    list.push(mut p.air, g)
+    p.cells[i] = 0
+    p.settled -= 1
+    p.stale[r] = true
+    wake(mut p, c, r)
+}
+
+fn shift(mut p: Pile, i: u64, to: u64) noalloc {
+    p.cells[to] = p.cells[i]
+    p.cells[i] = 0
+    let (r, s) = (i / p.cols, to / p.cols)
+    p.stale[r] = true
+    p.stale[s] = true
+    wake(mut p, i % p.cols, r)
+    wake(mut p, to % p.cols, s)
+}
+
+fn settle_one(mut p: Pile, i: u64, c: u64, r: u64) {
+    let n = p.cols
+    if r + 1 >= p.rows {
+        return
+    }
+    if p.cells[i + n] == 0 {
+        let mut d = 1u64
+        while d < 5 && r + d + 1 < p.rows && p.cells[i + (d + 1) * n] == 0 {
+            d += 1
+        }
+        if d == 5 {
+            loosen(mut p, i, 0.0f32, 90.0f32, false)
+        } else {
+            shift(mut p, i, i + std.order.min(d, 3) * n)
+        }
+        return
+    }
+    let mut right = ((int.wrapping_mul(int.truncate(i) ^ p.turn, 0x9E3779B1u32) >> 16) & 1) == 1
+    for _ in 0u32 .. 2 {
+        if right {
+            if c + 1 < n && p.cells[i + 1] == 0 && p.cells[i + 1 + n] == 0 && deep(p, i + 1 + n) {
+                shift(mut p, i, i + 1 + n)
+                return
+            }
+        } else if c > 0 && p.cells[i - 1] == 0 && p.cells[i - 1 + n] == 0 && deep(p, i - 1 + n) {
+            shift(mut p, i, i - 1 + n)
+            return
+        }
+        right = !right
+    }
+}
+
+fn deep(p: Pile, i: u64) -> bool noalloc {
+    p.steep < 2 || (i + p.cols < list.len(p.cells) && p.cells[i + p.cols] == 0)
+}
+
+// Moves what lies on nothing, from the bottom up, so that a whole column comes down at once.
+fn slump(mut p: Pile) {
+    p.turn += 1
+    let back = p.turn % 2 == 0
+    let mut pr = (p.rows + PART - 1) / PART
+    while pr > 0 {
+        pr -= 1
+        let mut any = false
+        for pc in 0 .. p.parts_across {
+            any = any || p.awake[pr * p.parts_across + pc] != 0
+        }
+        if !any {
+            continue
+        }
+        let mut r = std.order.min((pr + 1) * PART, p.rows)
+        while r > pr * PART {
+            r -= 1
+            for k in 0 .. p.parts_across {
+                let pc = if back {
+                    p.parts_across - 1 - k
+                } else {
+                    k
+                }
+                if p.awake[pr * p.parts_across + pc] == 0 {
+                    continue
+                }
+                let from = pc * PART
+                let past = std.order.min(from + PART, p.cols)
+                for j in from .. past {
+                    let c = if back {
+                        from + past - 1 - j
+                    } else {
+                        j
+                    }
+                    let i = r * p.cols + c
+                    if p.cells[i] != 0 {
+                        settle_one(mut p, i, c, r)
+                    }
+                }
+            }
+        }
+        for pc in 0 .. p.parts_across {
+            let a = pr * p.parts_across + pc
+            if p.awake[a] > 0 {
+                p.awake[a] -= 1
+            }
+        }
+    }
+}
+
+// ---- the air ----------------------------------------------------------------------
+
+fn fly(mut p: Pile, dt: f32) {
+    let (w, h) = (wide(p), high(p))
+    let edge = num.of_u64(p.cols) * w - 0.01f32
+    let mut kept = 0u64
+    let n = list.len(p.air)
+    for i in 0 .. n {
+        let mut g = p.air[i]
+        if g.up {
+            g.vy = num.hi(g.vy - 620.0f32 * dt, -760.0f32)
+            g.vx += (num.hash(g.id, p.turn / 9, 831) - 0.5f32) * 900.0f32 * dt
+            g.x += g.vx * dt
+            g.y += g.vy * dt
+            if num.gt(g.y, -8.0f32) {
+                p.air[kept] = g
+                kept += 1
+            }
+            continue
+        }
+        g.vy = num.lo(g.vy + HEAVY * dt, 1300.0f32)
+        g.x += g.vx * dt
+        if num.lt(g.x, 0.0f32) || num.gt(g.x, edge) {
+            g.x = num.clamp(g.x, 0.0f32, edge)
+            g.vx = -g.vx * 0.5f32
+        }
+        let to = g.y + g.vy * dt
+        if num.lt(to, 0.0f32) {
+            g.y = to
+            p.air[kept] = g
+            kept += 1
+            continue
+        }
+        let c = std.order.min(down_to(g.x / w), p.cols - 1)
+        let mut r = std.order.min(down_to(num.hi(g.y, 0.0f32) / h), p.rows - 1)
+        let goal = std.order.min(down_to(to / h), p.rows - 1)
+        let mut lands = false
+        let from = std.order.min(down_to(num.clamp(g.x - g.vx * dt, 0.0f32, edge) / w), p.cols - 1)
+        if p.cells[r * p.cols + c] != 0 && p.cells[r * p.cols + from] == 0 {
+            // A wall: it drops down in front of it.
+            g.x = (num.of_u64(from) + 0.5f32) * w
+            g.vx = -g.vx * 0.2f32
+            p.air[kept] = g
+            kept += 1
+            continue
+        }
+        if p.cells[r * p.cols + c] != 0 {
+            // It came out of the window behind what is already there.
+            while r > 0 && p.cells[r * p.cols + c] != 0 {
+                r -= 1
+            }
+            lands = true
+        } else {
+            while r < goal && p.cells[(r + 1) * p.cols + c] == 0 {
+                r += 1
+            }
+            lands = r < goal || r + 1 == p.rows || p.cells[(r + 1) * p.cols + c] != 0
+        }
+        if p.cells[r * p.cols + c] != 0 {
+            // That column is full.
+            g.y = -1.0f32
+            g.vy = 0.0f32
+            g.vx = 400.0f32 * (num.hash(g.id, p.turn, 834) - 0.5f32)
+        } else if !lands {
+            g.y = to
+        } else if num.gt(g.vy, 260.0f32) && num.lt(num.hash(g.id, p.turn, 832), 0.34f32) {
+            let k = num.hash(g.id, p.turn, 833) - 0.5f32
+            g.y = (num.of_u64(r) + 0.5f32) * h
+            g.vy = -g.vy * (0.12f32 + 0.16f32 * float.abs(k))
+            g.vx = g.vx * 0.55f32 + k * 260.0f32
+        } else {
+            p.cells[r * p.cols + c] = g.id + 1
+            p.settled += 1
+            p.stale[r] = true
+            wake(mut p, c, r)
+            continue
+        }
+        p.air[kept] = g
+        kept += 1
+    }
+    list.truncate(mut p.air, kept)
+}
+
+pub fn step(mut p: Pile, dt: f32) {
+    slump(mut p)
+    slump(mut p)
+    fly(mut p, dt)
+}
+
+pub fn moving(p: Pile) -> bool noalloc {
+    if list.len(p.air) > 0 {
+        return true
+    }
+    for a in p.awake {
+        if a != 0 {
+            return true
+        }
+    }
+    false
+}
+
+// ---- reading ------------------------------------------------------------------------
+
+// Reads about `most` of the messages within `far` of a point, which lose their weight. How many
+// it was, and one of them.
+pub fn read(mut p: Pile, x: f32, y: f32, far: f32, most: f32, still: bool) -> (u64, Option[u32]) {
+    let (w, h) = (wide(p), high(p))
+    let share = most * w * h / (3.14f32 * far * far)
+    let c0 = down_to(num.hi(x - far, 0.0f32) / w)
+    let c1 = std.order.min(down_to(num.hi(x + far, 0.0f32) / w) + 1, p.cols)
+    let r0 = down_to(num.hi(y - far, 0.0f32) / h)
+    let r1 = std.order.min(down_to(num.hi(y + far, 0.0f32) / h) + 1, p.rows)
+    let mut n = 0u64
+    let mut one: Option[u32] = None
+    for r in r0 .. r1 {
+        for c in c0 .. c1 {
+            let i = r * p.cols + c
+            if p.cells[i] == 0 {
+                continue
+            }
+            let dx = (num.of_u64(c) + 0.5f32) * w - x
+            let dy = (num.of_u64(r) + 0.5f32) * h - y
+            let id = p.cells[i] - 1
+            if num.gt(dx * dx + dy * dy, far * far) || !num.lt(num.hash(id, p.turn, 841), share) {
+                continue
+            }
+            n += 1
+            one = Some(id)
+            loosen(mut p, i, dx * 3.0f32, -40.0f32 - 90.0f32 * num.hash(id, 6, 842), true)
+            if still {
+                list.truncate(mut p.air, list.len(p.air) - 1)
+            }
+        }
+    }
+    (n, one)
+}
+
+// Takes the weight off everything within `far` of a point.
+pub fn lift(mut p: Pile, x: f32, y: f32, far: f32) {
+    let (w, h) = (wide(p), high(p))
+    for r in 0 .. p.rows {
+        let dy = (num.of_u64(r) + 0.5f32) * h - y
+        if num.gt(dy * dy, far * far) {
+            continue
+        }
+        let half = float.sqrt(far * far - dy * dy)
+        let c0 = std.order.min(down_to(num.hi(x - half, 0.0f32) / w), p.cols)
+        let c1 = std.order.min(down_to(num.hi(x + half, 0.0f32) / w) + 1, p.cols)
+        for c in c0 .. c1 {
+            let i = r * p.cols + c
+            if p.cells[i] != 0 {
+                let k = num.hash(p.cells[i], 7, 843)
+                loosen(mut p, i, 60.0f32 * (k - 0.5f32), -20.0f32 - 160.0f32 * k, true)
+            }
+        }
+    }
+    for i in 0 .. list.len(p.air) {
+        p.air[i].up = true
+    }
+}
+
+// How much of a part of the window is covered, 0 to 1.
+pub fn cover(p: Pile, x: f32, y: f32, w: f32, h: f32) -> f32 noalloc {
+    if p.cols == 0 {
+        return 0.0f32
+    }
+    let c0 = std.order.min(down_to(num.hi(x, 0.0f32) / wide(p)), p.cols)
+    let c1 = std.order.min(down_to(num.hi(x + w, 0.0f32) / wide(p)), p.cols)
+    let r0 = std.order.min(down_to(num.hi(y, 0.0f32) / high(p)), p.rows)
+    let r1 = std.order.min(down_to(num.hi(y + h, 0.0f32) / high(p)), p.rows)
+    let (mut all, mut full) = (0u64, 0u64)
+    for r in r0 .. r1 {
+        for c in c0 .. c1 {
+            all += 1
+            if p.cells[r * p.cols + c] != 0 {
+                full += 1
+            }
+        }
+    }
+    num.of_u64(full) / num.hi(num.of_u64(all), 1.0f32)
+}
+
+// ---- the picture ----------------------------------------------------------------------
+
+// The size of the picture in points.
+pub fn size(p: Pile) -> (f32, f32) noalloc {
+    (num.of_u64(p.cols * p.cw) * p.unit, num.of_u64(p.rows * p.ch) * p.unit)
+}
+
+fn paint_row(p: Pile, mut px: List[u32], r: u64) noalloc {
+    let across = p.cols * p.cw
+    let first = p.base + r * p.ch * across
+    for line in 0 .. p.ch {
+        let shade = line > 0 && line + 1 == p.ch
+        let mut o = first + line * across
+        for i in r * p.cols .. (r + 1) * p.cols {
+            let v: u64 = int.widen(p.cells[i])
+            let color = if v == 0 {
+                0u32
+            } else if shade {
+                p.shades[v - 1]
+            } else {
+                p.tints[v - 1]
+            }
+            for _ in 0 .. p.cw {
+                px[o] = color
+                o += 1
+            }
+        }
+    }
+}
+
+// Half way to white.
+fn pale(c: u32) -> u32 noalloc {
+    ((c >> 1) & 0x7F7F7F) + 0x7F7F7F | 0xFF000000
+}
+
+const SPARE: u64 = 4096
+
+// Brings the picture up to date.
+pub fn paint(mut p: Pile, mut images: ui_core.image.ImageStore) {
+    let mut any = list.len(p.air) > 0
+    for r in 0 .. p.rows {
+        if p.stale[r] {
+            paint_row(p, mut images.pixels, r)
+            p.stale[r] = false
+            any = true
+        }
+    }
+    if !any {
+        return
+    }
+    let across = p.cols * p.cw
+    let down = p.rows * p.ch
+    for i in 0 .. list.len(p.air) {
+        let g = p.air[i]
+        let id: u64 = int.widen(g.id)
+        if num.lt(g.y, 0.0f32) || num.lt(g.x, 0.0f32) {
+            continue
+        }
+        let tx = down_to(g.x / p.unit)
+        let ty = down_to(g.y / p.unit)
+        if tx + p.cw > across || ty + p.ch > down {
+            continue
+        }
+        for line in 0 .. p.ch {
+            let mut color = if line > 0 && line + 1 == p.ch {
+                p.shades[id]
+            } else {
+                p.tints[id]
+            }
+            if g.up {
+                color = pale(color)
+            }
+            let o = p.base + (ty + line) * across + tx
+            for k in 0 .. p.cw {
+                images.pixels[o + k] = color
+            }
+        }
+        p.stale[ty / p.ch] = true
+        p.stale[std.order.min(ty / p.ch + 1, p.rows - 1)] = true
+    }
+    // A host sends the graphics card what was added to the store since the last frame, and all
+    // of it when the store got shorter. So for a change in the middle to be seen, it loses a
+    // word off its end every time.
+    let n = list.len(images.pixels)
+    if n == p.stored && n > p.base + PIXELS + PIXELS / 8 {
+        list.truncate(mut images.pixels, n - 1)
+    } else {
+        for _ in 0 .. SPARE {
+            list.push(mut images.pixels, 0u32)
+        }
+    }
+    p.stored = list.len(images.pixels)
+}
