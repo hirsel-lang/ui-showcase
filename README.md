@@ -45,13 +45,13 @@ Open http://localhost:8080. If the compiler "cannot verify existing SDK file", d
 hirsel build hosts/macos --release -o dist/good-fences && ./dist/good-fences
 ```
 
-This passes `hirsel check` but does not build yet: no compiler can put Hirsel UI's native macOS archive into a program so far. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
+This passes `hirsel check` but does not build yet: no released compiler can put Hirsel UI's native macOS archive into a program so far. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
 
 ## Check it
 
 | Command | What it does |
 | --- | --- |
-| `hirsel test check --all --grant Fs` | Plays whole rounds at desk and phone size through the real UI root: lets everything out, herds all eight home, drags the time to midnight, looks at the pixels of the sky and presses OK. |
+| `hirsel test check --all --grant Fs` | Plays whole rounds at desk and phone size through the real UI root: lets everything out, herds all eight home, drags the time to midnight, looks at the pixels of the sky and presses OK. Passes on Linux and on an Apple Silicon Mac, where it needs no window. |
 | `hirsel build check --release -o dist/fence-check && mkdir -p out && dist/fence-check` | Writes pictures of a round to `out/`. Add `tall` for a phone. |
 | `CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 out/web` | Plays the opening in a real browser with a real pointer. Set `SIZE=390x844` for a phone. |
 
