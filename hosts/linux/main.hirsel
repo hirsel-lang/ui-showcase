@@ -12,27 +12,27 @@ pub fn main(
     clock: Clock,
     err: Stderr,
     fonts: Dir,
-    shaders: Dir,
 ) -> Result[(), ui_host_linux.host.HostError] waits {
     let regular = read(fonts, "Geist-Regular.ttf")
     let semi = read(fonts, "Geist-SemiBold.ttf")
     let black = read(fonts, "Geist-Black.ttf")
-    let vert = read(shaders, "uber.vert.spv")
-    let frag = read(shaders, "uber.frag.spv")
-    if list.len(regular) == 0 || list.len(vert) == 0 {
+    if list.len(regular) == 0 {
         let _ = stderr.write(
             err,
-            "Run this from the top of the repository: it reads assets/fonts and vendor/ui/shaders.\n",
+            "Run this from the top of the repository: it reads assets/fonts.\n",
         )
     }
+    // With no shaders given the host uses the ones built into it.
+    let no_vert: Bytes = list.new()
+    let no_frag: Bytes = list.new()
     let mut win = ui_host_linux.host.open_window(
         win_cap,
         gpu_cap,
         good_fences.app.TITLE,
         good_fences.num.whole(good_fences.app.W),
         good_fences.num.whole(good_fences.app.H),
-        vert,
-        frag,
+        no_vert,
+        no_frag,
     )?
     let mut sess: ui_core.app.AppSession[
         good_fences.play.Msg,

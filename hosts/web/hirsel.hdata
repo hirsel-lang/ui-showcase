@@ -3,9 +3,7 @@ pkg_v1.Package(
     version: "0.1.0",
     min_hirsel: "0.6.0",
     charge: ChargeV1,
-    sources: [
-        ("web.hirsel", "web"),
-    ],
+    sources: [("web.hirsel", "web")],
     compute_state: Some("web.Page"),
     compute_exports: Some([
         "web.open",
@@ -19,13 +17,47 @@ pkg_v1.Package(
         memory_pages: 4096,
         stack_bytes: 1048576,
         cleanup_bytes: 32768,
-        wire_bytes: 16777216,
+        wire_bytes: 4194304,
     )),
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("ui_core", Path(package: "local/ui_core", major: 0, path: "../../vendor/ui/ui_core", authority: [])),
-        ("ui_text", Path(package: "local/ui_text", major: 0, path: "../../vendor/ui/ui_text", authority: [])),
-        ("ui_host_web", Path(package: "local/ui_host_web", major: 0, path: "../../vendor/ui/ui_host_web", authority: [])),
-        ("good_fences", Path(package: "local/good_fences", major: 0, path: "../../app", authority: [])),
+        (
+            "ui_host_web",
+            Published(
+                package: "hirsel.ai/ui_host_web",
+                major: 0,
+                root: "sha256:ee4346dca8aa7182f949e61b3147f8cfaecdbad2b0c2bc296cc6a24c8b5e757a",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/ui",
+                    rev: "3e0d076ea112861287b6b2608c41c16ec29fc2f3",
+                    dir: Some("ui_host_web"),
+                ),
+                authority: [],
+            ),
+        ),
+        (
+            "ui_core",
+            Published(
+                package: "hirsel.ai/ui_core",
+                major: 0,
+                root: "sha256:e3ba8d40aa27f6fc5b5259a050a29aee6ba89bf48dd60e0ea8f1ad86e5f42aae",
+                locator: Store,
+                authority: [],
+            ),
+        ),
+        (
+            "ui_text",
+            Published(
+                package: "hirsel.ai/ui_text",
+                major: 0,
+                root: "sha256:5958897b64d960ce9e4e2363c5e1ce56a51e26a70cd35f73bb64fbfb2221dee4",
+                locator: Store,
+                authority: [],
+            ),
+        ),
+        (
+            "good_fences",
+            Path(package: "local/good_fences", major: 0, path: "../../app", authority: []),
+        ),
     ],
 )

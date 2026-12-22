@@ -3,32 +3,54 @@ pkg_v1.Package(
     version: "0.1.0",
     min_hirsel: "0.6.0",
     charge: ChargeV1,
-    sources: [
-        ("main.hirsel", "main"),
-        ("drive.hirsel", "drive"),
-    ],
+    sources: [("main.hirsel", "main"), ("drive.hirsel", "drive")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("ui_core", Path(package: "local/ui_core", major: 0, path: "../vendor/ui/ui_core", authority: [])),
-        ("ui_text", Path(package: "local/ui_text", major: 0, path: "../vendor/ui/ui_text", authority: [])),
-        ("ui_test", Path(package: "local/ui_test", major: 0, path: "../vendor/ui/ui_test", authority: [])),
-        ("good_fences", Path(package: "local/good_fences", major: 0, path: "../app", authority: [])),
+        (
+            "ui_test",
+            Published(
+                package: "hirsel.ai/ui_test",
+                major: 0,
+                root: "sha256:2f2af8d292dd00d08fdf30909514a87f72996c50f31895db3dd61506c7f5afc3",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/ui",
+                    rev: "3e0d076ea112861287b6b2608c41c16ec29fc2f3",
+                    dir: Some("ui_test"),
+                ),
+                authority: [],
+            ),
+        ),
+        (
+            "ui_core",
+            Published(
+                package: "hirsel.ai/ui_core",
+                major: 0,
+                root: "sha256:e3ba8d40aa27f6fc5b5259a050a29aee6ba89bf48dd60e0ea8f1ad86e5f42aae",
+                locator: Store,
+                authority: [],
+            ),
+        ),
+        (
+            "ui_text",
+            Published(
+                package: "hirsel.ai/ui_text",
+                major: 0,
+                root: "sha256:5958897b64d960ce9e4e2363c5e1ce56a51e26a70cd35f73bb64fbfb2221dee4",
+                locator: Store,
+                authority: [],
+            ),
+        ),
+        (
+            "good_fences",
+            Path(package: "local/good_fences", major: 0, path: "../app", authority: []),
+        ),
     ],
-    program: Some(Program(
-        grants: Some([
-            Stdout,
-            Dir("out"),
-            ReadOnlyDir("assets/fonts"),
-            Clock,
-        ]),
-    )),
+    program: Some(Program(grants: Some([Stdout, Dir("out"), ReadOnlyDir("assets/fonts"), Clock]))),
     tests: Some(Tests(
         sources: [("tests.hirsel", "tests")],
         root_limit: Some(536870912),
         grants: [ReadOnlyDir("assets/fonts")],
         runs: [],
     )),
-    build: Some(Build(
-        root_limit: Some(536870912),
-    )),
+    build: Some(Build(root_limit: Some(536870912))),
 )

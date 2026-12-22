@@ -1094,8 +1094,6 @@ fn critter(
     } else {
         0.0f32
     }
-    // The box is the control's own size: the fleece and legs hang out of it, and must not take
-    // the presses meant for a neighbour.
     let left = c.x - c.w * 0.5f32 + shake
     let top = c.y - c.h - long - c.lift - bob
     let mut kids: List[ui_core.vnode.Element[play.Msg]] = list.new()
@@ -1160,8 +1158,8 @@ fn critter(
     ui_core.vnode.overlay(
         ui_core.vnode.key_indexed("critter", kind),
         ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, left, top),
-        [],
-        ui_core.vnode.box_v([W(c.w), H(c.h)], take kids),
+        [NoPointerSelf],
+        ui_core.vnode.box_v([W(c.w), H(c.h), NoPointerSelf], take kids),
     )
 }
 

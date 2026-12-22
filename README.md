@@ -17,11 +17,11 @@ One [Hirsel](https://hirsel.ai) app, drawn by [Hirsel UI](https://github.com/hir
 ## Run it
 
 ```sh
-git clone --recursive https://github.com/hirsel-lang/ui-showcase.git
+git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `e16677f281` is known to work. Every command runs from the top of this repository, and so do the programs, which read their fonts and shaders from it.
+You need a `hirsel` compiler built from Hirsel's `main`. `24ab142fbc` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
@@ -33,7 +33,8 @@ hirsel build hosts/linux --release -o dist/good-fences && ./dist/good-fences
 
 ```sh
 hirsel sdk ts hosts/web --target wasm32-unknown-unknown -o dist/web/sdk
-cp -r hosts/web/index.html assets/fonts vendor/ui/ui_host_web/web dist/web/
+hirsel assets export hosts/web --from ui_host_web --output dist/web/ui
+cp -r hosts/web/index.html assets/fonts dist/web/
 python3 -m http.server -d dist/web 8080
 ```
 
@@ -61,12 +62,7 @@ This passes `hirsel check` but does not build yet: no released compiler can put 
 | --- | --- |
 | `app/` | All of the app: the flock, the hill, the drawings, the window and the Stats panel. It has no access to anything outside itself. |
 | `hosts/` | The three small programs that put it in a window or on a page. |
-| `vendor/ui` | Hirsel UI, a submodule. |
 
-`vendor/ui` follows the branch **`feat/retained-interactions`**, not `main`, and all three hosts build from that one checkout. The commit is fixed by this repository, so a clone always gets the revision that was tested. To move to the branch's tip, run the following, then the checks, and commit `vendor/ui`:
-
-```sh
-git submodule update --remote vendor/ui
-```
+Hirsel UI comes from GitHub as ordinary packages, all from one commit, `3e0d076ea112861287b6b2608c41c16ec29fc2f3`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
 
 The look and some of the drawings come from Hirsel's own site and brand (MIT, © 2026 Samuel Galanakis). The typeface is [Geist](assets/fonts/OFL.txt), under the SIL Open Font License.

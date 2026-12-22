@@ -23,7 +23,7 @@
   </div>
   <script type="module">
     import * as sdk from './sdk/index.js';
-    import { mountHirselApp } from './web/host.js';
+    import { mountHirselApp } from './ui/ui_host_web/web/host.js';
 
     const note = document.getElementById('note');
     const names = { webgpu: 'WebGPU', webgl2: 'WebGL2' };
@@ -35,7 +35,7 @@
       imeInput: document.getElementById('ime-input'),
       sdkModule: sdk,
       wasmUrl: './sdk/compute.wasm',
-      shaderBaseUrl: './web/shaders',
+      shaderBaseUrl: './ui/ui_host_web/web/shaders',
       fonts: ['./fonts/Geist-Regular.ttf', './fonts/Geist-SemiBold.ttf', './fonts/Geist-Black.ttf'],
       setup(web, limits) {
         const step = web.step.bind(web);

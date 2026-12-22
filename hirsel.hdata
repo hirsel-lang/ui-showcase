@@ -5,13 +5,5 @@ pkg_v1.Workspace(
         "hosts/web",
         "hosts/macos",
         "check",
-        "vendor/ui/ui_core",
-        "vendor/ui/ui_edit",
-        "vendor/ui/ui_text",
-        "vendor/ui/ui_widgets",
-        "vendor/ui/ui_test",
-        "vendor/ui/ui_host_linux",
-        "vendor/ui/ui_host_web",
-        "vendor/ui/ui_host_darwin",
     ],
 )

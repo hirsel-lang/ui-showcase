@@ -1,4 +1,0 @@
-[submodule "vendor/ui"]
-	path = vendor/ui
-	url = https://github.com/hirsel-lang/ui.git
-	branch = feat/retained-interactions
