@@ -57,7 +57,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `b2ccb6d6c30e` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a `hirsel` compiler built from Hirsel's `main`. `dbd780be0541` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
@@ -101,6 +101,6 @@ This passes `hirsel check` but has not been built on a Mac yet. Hirsel UI's own 
 | `app/` | All of the app: the gallery, the flock, the hill, the drawings, the window, the Terms, the Inbox and the Stats panel. It has no access to anything outside itself. |
 | `hosts/` | The three small programs that put it in windows or on a page, play its sounds and keep its pictures. |
 
-Hirsel UI comes from GitHub as ordinary packages, all from one commit, `bf3ddf2f43c4b14e07a380e7c47b41001cc87514`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
+Hirsel UI comes from GitHub as ordinary packages, all from one commit, `d699909f3d69123cbaa1db8b4c1109732564395a`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
 
 The look and some of the drawings come from Hirsel's own site and brand (MIT, © 2026 Samuel Galanakis). The typeface is [Geist](assets/fonts/OFL.txt), under the SIL Open Font License.
