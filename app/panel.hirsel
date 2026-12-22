@@ -225,3 +225,54 @@ pub fn corner(st: play.State, pal: palette.Palette, th: ui_widgets.theme.Theme) 
         ),
     )
 }
+
+pub fn sound(st: play.State, pal: palette.Palette) -> Node {
+    let (dx, dy) = if st.field.pen.below {
+        (18.0f32, 20.0f32)
+    } else {
+        (16.0f32, 16.0f32)
+    }
+    let past = if st.dials.open {
+        WIDE
+    } else {
+        84.0f32
+    }
+    ui_core.vnode.overlay(
+        play.KEY_SOUND + 100,
+        ui_core.vnode.spec_top(AnchorTopRight, AnchorTopRight, -dx - past - 8.0f32, dy, 50),
+        [BlockMouse],
+        ui_core.vnode.named(
+            ui_core.vnode.button(
+                play.KEY_SOUND,
+                if st.sound {
+                    "Sound on"
+                } else {
+                    "Sound off"
+                },
+                [
+                    W(84.0),
+                    H(30.0),
+                    Radius(4.0),
+                    Bg(pal.card),
+                    Border(width: 1.0, color: pal.rule),
+                    TextColor(
+                        if st.sound {
+                            pal.ink
+                        } else {
+                            pal.mute
+                        },
+                    ),
+                    FontSize(13.0),
+                    FontId(st.fonts.regular),
+                    NoWrap,
+                    AlignItems(AlignCenter),
+                    JustifyContent(JustifyCenter),
+                    SemPressed(st.sound),
+                ],
+                [Border(width: 1.0, color: pal.mute)],
+                Sound,
+            ),
+            "Sound",
+        ),
+    )
+}

@@ -48,7 +48,7 @@ pub fn frame(mut p: Player) {
     ui_core.root.tick(mut p.rr, p.now)
     let sigs = ui_core.root.drain_signals(mut p.rr)
     for take s in take sigs {
-        let _ = good_fences.play.on_signal(mut p.st, mut p.rr, take s)
+        let _ = good_fences.play.on_signal(mut p.st, take s)
     }
     let _ = good_fences.app.turn(mut p.st, mut p.rr, true)
     let ns: Result[u64, FloatError] = float.to_int(p.now * 1000000000.0)
@@ -122,7 +122,10 @@ pub fn herd(mut p: Player, kind: u64, most: u64) -> bool {
         let ay = cy - gy
         let far = good_fences.num.hi(good_fences.num.hypot(ax, ay), 1.0f32)
         let (hx, hy) = (ax / far, ay / far)
-        let tx = c.x + hx * (c.w * 0.5f32 + 40.0f32)
+        // They let a dog closer at night.
+        let night = good_fences.palette.night_of(p.st.look.hour)
+        let gap = 40.0f32 * (1.0f32 - night * 0.55f32)
+        let tx = c.x + hx * (c.w * 0.5f32 + gap)
         let ty = cy + hy * 80.0f32
         let mx = p.rr.mouse_pos.x
         let my = p.rr.mouse_pos.y
@@ -171,4 +174,20 @@ pub fn picture(mut p: Player) -> ui_test.raster.FrameBuffer {
         s,
         good_fences.scene.backdrop(p.st),
     )
+}
+
+// ---- the window next door --------------------------------------------------------
+
+pub fn next_new(scale: f32, y: good_fences.flock.Yard, take fonts: List[Bytes]) -> Player {
+    let mut p = player_new(y.w, y.h, scale, take fonts)
+    good_fences.play.become_next(mut p.st)
+    p
+}
+
+// One frame of both, with what they tell each other.
+pub fn frame_both(mut p: Player, mut next: Player) {
+    good_fences.play.hear(mut p.st, mut next.st)
+    frame(mut p)
+    good_fences.play.show(p.st, mut next.st)
+    frame(mut next)
 }

@@ -1,6 +1,7 @@
 // Plays a whole round with no window and writes what it looked like under `out/`.
 //
 // `fence_check [tall] [N...]`: a phone's shape instead of a desk's, and only pictures N.
+// `fence_check next`: two windows. `fence_check sounds`: every sound, as WAV files.
 
 pub type ShotError = CannotWrite | CannotRead
 
@@ -37,6 +38,68 @@ fn say(out: Stdout, take line: String) waits {
     let _ = stdout.write(out, line)
 }
 
+fn keep(out_dir: Dir, name: String, clip: Bytes) -> Result[(), ShotError] waits {
+    match std.file.write(out_dir, name, clip) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(CannotWrite),
+    }
+}
+
+fn sounds(out: Stdout, out_dir: Dir, clock: Clock) -> Result[(), ShotError] waits {
+    let t0 = host.mono_ns(clock)
+    for k in 0 .. good_fences.flock.COUNT {
+        let hz = good_fences.sound.note(k)
+        let clip = good_fences.sound.bleat(hz, 0.46f32, 0.36f32, 0.5f32, int.narrow(k))
+        keep(out_dir, "bleat-\(k).wav", clip)?
+    }
+    let t1 = host.mono_ns(clock)
+    keep(out_dir, "chord.wav", good_fences.sound.chord())?
+    let t2 = host.mono_ns(clock)
+    keep(out_dir, "home.wav", good_fences.sound.home(0, 0.2f32))?
+    keep(out_dir, "woof.wav", good_fences.sound.woof(0.5f32))?
+    keep(out_dir, "scratch.wav", good_fences.sound.scratch())?
+    keep(out_dir, "munch.wav", good_fences.sound.munch(3))?
+    say(out, "us a bleat: \((t1 - t0) / 8000), the chord: \((t2 - t1) / 1000)")
+    Ok(())
+}
+
+// The first window and the one next door, the sheep between them.
+fn two(out: Stdout, out_dir: Dir, fonts_root: Dir) -> Result[(), ShotError] waits {
+    let y = good_fences.flock.Yard(x: 1264.0f32, y: 140.0f32, w: 620.0f32, h: 660.0f32)
+    let mut p = drive.player_new(
+        good_fences.app.W,
+        good_fences.app.H,
+        1.0f32,
+        drive.faces(fonts_root),
+    )
+    let mut next = drive.next_new(1.0f32, y, drive.faces(fonts_root))
+    p.st.can.next = true
+    drive.frames(mut p, 3)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_KEEP)
+    drive.frames(mut p, 200)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_SIGN)
+    good_fences.play.set_next(mut p.st, Some(y))
+    for i in 0u64 .. 600 {
+        // The dog drives everyone to the right.
+        let k = good_fences.num.of_u64(i) / 600.0f32
+        drive.point(
+            mut p,
+            500.0f32 + 700.0f32 * k,
+            620.0f32 + 150.0f32 * good_fences.num.sin(k * 60.0f32),
+        )
+        drive.frame_both(mut p, mut next)
+        if i == 24 || i == 200 || i == 599 {
+            shot(mut p, out_dir, "next-\(i)-a.png", true)?
+            shot(mut next, out_dir, "next-\(i)-b.png", true)?
+        }
+    }
+    for k in 0 .. good_fences.flock.COUNT {
+        let c = p.st.field.critters[k]
+        say(out, "\(k): away \(c.away) at \(c.x), \(c.y)")
+    }
+    Ok(())
+}
+
 pub fn main(
     out: Stdout,
     argv: Args,
@@ -49,6 +112,12 @@ pub fn main(
     for i in 0 .. args.len(argv) {
         match args.get(argv, i) {
             Some(word) => {
+                if word == "next" {
+                    return two(out, out_dir, fonts_root)
+                }
+                if word == "sounds" {
+                    return sounds(out, out_dir, clock)
+                }
                 if word == "tall" {
                     small = true
                 } else {
@@ -108,5 +177,25 @@ pub fn main(
     shot(mut p, out_dir, "\(tag)6-all-home.png", among(only, "6"))?
     let _ = drive.click_key(mut p, good_fences.play.KEY_OK)
     drive.frames(mut p, 60)
-    shot(mut p, out_dir, "\(tag)7-done.png", among(only, "7"))
+    shot(mut p, out_dir, "\(tag)7-done.png", among(only, "7"))?
+    let t4 = host.mono_ns(clock)
+    let _ = drive.click_key(mut p, good_fences.play.KEY_SEND)
+    drive.frames(mut p, 40)
+    say(out, "ms for the picture to send: \((host.mono_ns(clock) - t4) / 1000000)")
+    let asks = replace(mut p.st.asks, list.new())
+    for take ask in take asks {
+        match take ask {
+            Give(png: take png, words: take words) => {
+                say(out, take words)
+                match std.file.write(out_dir, "\(tag)9-card.png", png) {
+                    Ok(()) => {},
+                    Error(_) => {
+                        return Error(CannotWrite)
+                    },
+                }
+            },
+            _ => {},
+        }
+    }
+    Ok(())
 }

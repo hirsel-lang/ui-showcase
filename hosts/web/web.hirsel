@@ -74,7 +74,7 @@ pub fn step(
     page.fresh = false
     let sigs = ui_core.root.drain_signals(mut page.root)
     for take s in take sigs {
-        match good_fences.play.on_signal(mut page.st, mut page.root, take s) {
+        match good_fences.play.on_signal(mut page.st, take s) {
             None => {
                 touched = true
             },
@@ -103,4 +103,52 @@ pub fn step(
     frame.ime_w = page.host.ime_w
     frame.ime_h = page.host.ime_h
     frame
+}
+
+// ---- what the page does for the app ---------------------------------------------
+
+// What this page can do, and its address for the picture.
+pub fn can(mut page: Page, next: bool, sound: bool, take link: String) {
+    page.st.can.next = next
+    page.st.can.sound = sound
+    page.st.link = take link
+}
+
+pub fn asks(mut page: Page) -> List[good_fences.play.Ask] {
+    replace(mut page.st.asks, list.new())
+}
+
+pub fn sent(mut page: Page, take what: String) {
+    page.st.sent = take what
+}
+
+// ---- two windows ----------------------------------------------------------------
+
+pub fn become_next(mut page: Page) {
+    good_fences.play.become_next(mut page.st)
+}
+
+// Where the other window is, in this one's points.
+pub fn beside(mut page: Page, y: good_fences.flock.Yard) {
+    good_fences.play.set_next(mut page.st, Some(y))
+}
+
+pub fn alone(mut page: Page) {
+    good_fences.play.set_next(mut page.st, None)
+}
+
+pub fn refused(mut page: Page) {
+    good_fences.play.refused(mut page.st)
+}
+
+pub fn told(mut page: Page, take hand: good_fences.play.Hand) {
+    good_fences.play.told(mut page.st, take hand)
+}
+
+pub fn world(mut page: Page) -> Option[good_fences.play.View] {
+    good_fences.play.world(page.st)
+}
+
+pub fn follow(mut page: Page, take v: good_fences.play.View) {
+    good_fences.play.follow(mut page.st, take v)
 }

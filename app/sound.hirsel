@@ -1,0 +1,305 @@
+// Every sound here, made from a buzz, a hiss and a few resonances. A call gives a whole WAV
+// file, so a host only has to play bytes.
+
+const RATE: u32 = 22050
+
+const TAU: f32 = 6.2831855
+
+// The eight controls are one C major chord, wool at the bottom.
+pub fn note(kind: u64) -> f32 noalloc {
+    if kind == flock.WOOL {
+        130.81f32
+    } else if kind == flock.GRAVITY {
+        196.0f32
+    } else if kind == flock.TIME {
+        261.63f32
+    } else if kind == flock.WIND {
+        329.63f32
+    } else if kind == flock.LEGS {
+        392.0f32
+    } else if kind == flock.DYE {
+        523.25f32
+    } else if kind == flock.NAME {
+        659.26f32
+    } else {
+        783.99f32
+    }
+}
+
+// Two octaves up from the control's own note as `k` goes from 0 to 1.
+pub fn slid(kind: u64, k: f32) -> f32 noalloc {
+    float.narrow(float.widen(note(kind)) * std.float.exp(float.widen(k) * 1.3862943611))
+}
+
+type Mix {
+    left: List[f32],
+    right: List[f32],
+}
+
+fn samples(seconds: f32) -> u64 noalloc {
+    int.widen(num.whole(seconds * num.of_u32(RATE)))
+}
+
+fn mix_new(seconds: f32) -> Mix {
+    let n = samples(seconds)
+    let mut left: List[f32] = list.new()
+    let mut right: List[f32] = list.new()
+    list.fill(mut left, n, 0.0f32)
+    list.fill(mut right, n, 0.0f32)
+    Mix(left: take left, right: take right)
+}
+
+// `pan` goes from 0 at the left to 1 at the right.
+fn put(mut m: Mix, i: u64, v: f32, pan: f32) noalloc {
+    if i < list.len(m.left) {
+        m.left[i] += v * (1.0f32 - pan * 0.8f32)
+        m.right[i] += v * (0.2f32 + pan * 0.8f32)
+    }
+}
+
+type Hiss {
+    seed: u32,
+}
+
+fn hiss(mut h: Hiss) -> f32 noalloc {
+    h.seed = int.wrapping_add(int.wrapping_mul(h.seed, 1664525u32), 1013904223u32)
+    num.of_u32(h.seed >> 16) / 32768.0f32 - 1.0f32
+}
+
+// One resonance: what a throat does to a buzz.
+type Ring {
+    gain: f32,
+    b1: f32,
+    b2: f32,
+    y1: f32,
+    y2: f32,
+}
+
+fn ring_new() -> Ring noalloc {
+    Ring(gain: 0.0f32, b1: 0.0f32, b2: 0.0f32, y1: 0.0f32, y2: 0.0f32)
+}
+
+fn tune(mut r: Ring, hz: f32, wide: f32) noalloc {
+    let rate = num.of_u32(RATE)
+    let k: f32 = float.narrow(std.float.exp(float.widen(-3.1415927f32 * wide / rate)))
+    r.b1 = 2.0f32 * k * num.cos(TAU * hz / rate)
+    r.b2 = -k * k
+    r.gain = 1.0f32 - k
+}
+
+fn sing(mut r: Ring, x: f32) -> f32 noalloc {
+    let y = r.gain * x + r.b1 * r.y1 + r.b2 * r.y2
+    r.y2 = r.y1
+    r.y1 = y
+    y
+}
+
+// One "meh": a buzz at `hz` that quavers, from a mouth that starts shut.
+fn meh(mut m: Mix, at: f32, long: f32, hz: f32, loud: f32, pan: f32, seed: u32) {
+    let n = samples(long)
+    let first = samples(at)
+    let rate = num.of_u32(RATE)
+    let mut noise = Hiss(seed: seed * 7919 + 17)
+    let (mut a, mut b, mut c) = (ring_new(), ring_new(), ring_new())
+    let own = num.hash(seed, 3, 5)
+    let quaver = 7.6f32 + 1.8f32 * own
+    let mut phase = 0.0f32
+    let mut wave = 0.0f32
+    let mut pitch = hz
+    let mut body = 0.0f32
+    let mut env = 0.0f32
+    for i in 0 .. n {
+        let t = num.of_u64(i) / rate
+        if i % 32 == 0 {
+            wave = num.sin(TAU * quaver * t)
+            let held = num.smooth(0.05f32, 0.2f32, t)
+            pitch = hz
+                * (1.0f32 + 0.022f32 * wave * held - 0.05f32 * num.smooth(long - 0.12f32, long, t))
+            body = 1.0f32 - 0.42f32 * held * (0.5f32 + 0.5f32 * wave)
+            env = num.smooth(0.0f32, 0.03f32, t) * num.smooth(long, long * 0.72f32, t)
+            let open = num.smooth(0.02f32, 0.1f32, t)
+            tune(mut a, num.lerp(270.0f32, 690.0f32 + 90.0f32 * own, open), 95.0f32)
+            tune(mut b, num.lerp(900.0f32, 1560.0f32 + 220.0f32 * own, open), 130.0f32)
+            tune(mut c, 2650.0f32, 240.0f32)
+        }
+        phase += pitch / rate
+        phase -= float.floor(phase)
+        let buzz = (2.0f32 * phase - 1.0f32) * body + hiss(mut noise) * 0.07f32
+        let v = sing(mut a, buzz) * 2.6f32
+            + sing(mut b, buzz) * 2.0f32
+            + sing(mut c, buzz) * 0.9f32
+            + buzz * 0.1f32
+        put(mut m, first + i, v * env * loud, pan)
+    }
+}
+
+// A knock on wood: a short hiss that rings at `hz`.
+fn knock(mut m: Mix, at: f32, long: f32, hz: f32, loud: f32, pan: f32, seed: u32) {
+    let first = samples(at)
+    let n = samples(long)
+    let mut noise = Hiss(seed: seed + 3)
+    let mut r = ring_new()
+    tune(mut r, hz, 1.6f32 / long)
+    for i in 0 .. n {
+        let k = 1.0f32 - num.of_u64(i) / num.of_u64(n)
+        let x = hiss(mut noise) * k * k * k
+        put(mut m, first + i, (sing(mut r, x) * 5.0f32 + x * 0.12f32) * k * loud, pan)
+    }
+}
+
+fn u16_le(mut out: Bytes, v: u32) {
+    list.push(mut out, int.truncate(v & 0xFF))
+    list.push(mut out, int.truncate((v >> 8) & 0xFF))
+}
+
+fn u32_le(mut out: Bytes, v: u32) {
+    u16_le(mut out, v & 0xFFFF)
+    u16_le(mut out, v >> 16)
+}
+
+fn sample(mut out: Bytes, v: f32) {
+    // Offset to stay positive, then back in two's complement.
+    let n = num.whole(num.clamp(v, -1.0f32, 1.0f32) * 32000.0f32 + 32768.0f32)
+    u16_le(mut out, n ^ 0x8000)
+}
+
+// The mix as a WAV file. A low bleat is all spikes and a high one is nearly smooth, so it is
+// evened out by its power, short of clipping.
+fn wav(m: Mix, loud: f32) -> Bytes {
+    let n = list.len(m.left)
+    let mut top = 0.0001f32
+    let mut power = 0.0001f32
+    for i in 0 .. n {
+        top = num.hi(top, num.hi(float.abs(m.left[i]), float.abs(m.right[i])))
+        power += (m.left[i] * m.left[i] + m.right[i] * m.right[i]) * 0.5f32
+    }
+    let mean: f32 = float.narrow(std.float.sqrt(float.widen(power / num.of_u64(n))))
+    let gain = num.lo(0.3f32 * loud / mean, 0.92f32 / top)
+    let size: u32 = int.narrow(n * 4)
+    let mut out: Bytes = list.with_capacity(44 + n * 4)
+    list.append(mut out, b"RIFF")
+    u32_le(mut out, 36 + size)
+    list.append(mut out, b"WAVEfmt ")
+    u32_le(mut out, 16)
+    u16_le(mut out, 1)
+    u16_le(mut out, 2)
+    u32_le(mut out, RATE)
+    u32_le(mut out, RATE * 4)
+    u16_le(mut out, 4)
+    u16_le(mut out, 16)
+    list.append(mut out, b"data")
+    u32_le(mut out, size)
+    for i in 0 .. n {
+        sample(mut out, m.left[i] * gain)
+        sample(mut out, m.right[i] * gain)
+    }
+    out
+}
+
+pub fn bleat(hz: f32, long: f32, loud: f32, pan: f32, seed: u32) -> Bytes {
+    let mut m = mix_new(long)
+    meh(mut m, 0.0f32, long, hz, 1.0f32, pan, seed)
+    wav(m, loud)
+}
+
+// One control through the gate: its note, and the latch.
+pub fn home(kind: u64, pan: f32) -> Bytes {
+    let mut m = mix_new(0.62f32)
+    let seed: u32 = int.narrow(kind)
+    knock(mut m, 0.0f32, 0.09f32, 310.0f32, 1.5f32, pan, 5)
+    knock(mut m, 0.07f32, 0.05f32, 1500.0f32, 0.9f32, pan, 6)
+    meh(mut m, 0.1f32, 0.5f32, note(kind), 1.0f32, pan, seed)
+    wav(m, 0.5f32)
+}
+
+// All eight, from the bottom up.
+pub fn chord() -> Bytes {
+    let mut m = mix_new(2.3f32)
+    let up: List[
+        u64,
+    ] = [
+        flock.WOOL,
+        flock.GRAVITY,
+        flock.TIME,
+        flock.WIND,
+        flock.LEGS,
+        flock.DYE,
+        flock.NAME,
+        flock.OK,
+    ]
+    for i in 0 .. list.len(up) {
+        let at = 0.09f32 * num.of_u64(i)
+        let seed: u32 = int.narrow(up[i])
+        meh(
+            mut m,
+            at,
+            2.2f32 - at,
+            note(up[i]),
+            1.0f32 - 0.07f32 * num.of_u64(i),
+            num.of_u64(i % 4) / 3.0f32,
+            seed,
+        )
+    }
+    wav(m, 0.75f32)
+}
+
+pub fn woof(pan: f32) -> Bytes {
+    let long = 0.2f32
+    let mut m = mix_new(long)
+    let n = samples(long)
+    let rate = num.of_u32(RATE)
+    let mut noise = Hiss(seed: 99)
+    let (mut a, mut b) = (ring_new(), ring_new())
+    let mut phase = 0.0f32
+    for i in 0 .. n {
+        let t = num.of_u64(i) / rate
+        if i % 32 == 0 {
+            let shut = num.smooth(0.03f32, 0.16f32, t)
+            tune(mut a, num.lerp(720.0f32, 330.0f32, shut), 120.0f32)
+            tune(mut b, num.lerp(1150.0f32, 700.0f32, shut), 170.0f32)
+        }
+        phase += num.lerp(400.0f32, 150.0f32, num.smooth(0.0f32, 0.15f32, t)) / rate
+        phase -= float.floor(phase)
+        let buzz = 2.0f32 * phase - 1.0f32 + hiss(mut noise) * 0.5f32
+        let env = num.smooth(0.0f32, 0.008f32, t) * num.smooth(long, 0.05f32, t)
+        put(mut m, i, (sing(mut a, buzz) * 3.0f32 + sing(mut b, buzz) * 1.6f32) * env, pan)
+    }
+    wav(m, 0.6f32)
+}
+
+// A pen through a clause.
+pub fn scratch() -> Bytes {
+    let long = 0.24f32
+    let mut m = mix_new(long)
+    let n = samples(long)
+    let mut noise = Hiss(seed: 41)
+    let mut r = ring_new()
+    for i in 0 .. n {
+        let k = num.of_u64(i) / num.of_u64(n)
+        if i % 32 == 0 {
+            tune(mut r, 2300.0f32 + 1500.0f32 * k, 700.0f32)
+        }
+        let grain = 0.55f32 + 0.45f32 * num.noise(k * 34.0f32, 0.5f32, 44)
+        let env = num.smooth(0.0f32, 0.1f32, k) * num.smooth(1.0f32, 0.8f32, k)
+        put(mut m, i, sing(mut r, hiss(mut noise)) * grain * env, 0.3f32 + 0.4f32 * k)
+    }
+    wav(m, 0.22f32)
+}
+
+// A mouthful of paper.
+pub fn munch(seed: u32) -> Bytes {
+    let mut m = mix_new(0.3f32)
+    for i in 0u32 .. 3 {
+        let wobble = num.hash(i, seed, 71)
+        knock(
+            mut m,
+            0.085f32 * num.of_u32(i),
+            0.06f32,
+            900.0f32 + 900.0f32 * wobble,
+            1.0f32 - 0.2f32 * num.of_u32(i),
+            0.5f32,
+            seed * 3 + i,
+        )
+    }
+    wav(m, 0.4f32)
+}

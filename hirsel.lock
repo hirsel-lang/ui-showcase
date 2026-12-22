@@ -1,11 +1,19 @@
 // hirsel.lock: written by hirsel; do not edit.
 pkg_v1.Lock(
     packages: [
+        ("hirsel.ai/ui_apple_darwin@0", LockRow(
+            kind: Published(
+                version: "0.1.0",
+                root: "sha256:5bb4dc50b7e26bed6d52acbaefcec2db4a69b3c1bfe4997bedd4b39f87b713f3",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "3e0d076ea112861287b6b2608c41c16ec29fc2f3", dir: Some("ui_apple_darwin")),
+            ),
+            edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_host_darwin@0", "std@1"],
+        )),
         ("hirsel.ai/ui_core@0", LockRow(
             kind: Published(
                 version: "0.1.0",
                 root: "sha256:e3ba8d40aa27f6fc5b5259a050a29aee6ba89bf48dd60e0ea8f1ad86e5f42aae",
-                source: Via("hirsel.ai/ui_host_darwin@0"),
+                source: Via("hirsel.ai/ui_apple_darwin@0"),
             ),
             edges: ["hirsel.ai/ui_edit@0", "hirsel.ai/ui_text@0", "std@1"],
         )),
@@ -77,7 +85,7 @@ pkg_v1.Lock(
                 version: "0.1.0",
                 dir: "app",
             ),
-            edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_text@0", "hirsel.ai/ui_widgets@0", "std@1"],
+            edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_test@0", "hirsel.ai/ui_text@0", "hirsel.ai/ui_widgets@0", "std@1"],
         )),
         ("local/linux@0", LockRow(
             kind: Member(
@@ -91,7 +99,7 @@ pkg_v1.Lock(
                 version: "0.1.0",
                 dir: "hosts/macos",
             ),
-            edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_host_darwin@0", "local/good_fences@0", "std@1"],
+            edges: ["hirsel.ai/ui_apple_darwin@0", "hirsel.ai/ui_core@0", "hirsel.ai/ui_host_darwin@0", "local/good_fences@0", "std@1"],
         )),
         ("local/web@0", LockRow(
             kind: Member(

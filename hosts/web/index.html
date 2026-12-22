@@ -23,41 +23,6 @@
     <textarea id="ime-input" tabindex="-1" aria-hidden="true"></textarea>
     <p id="note" role="status">Opening the window…</p>
   </div>
-  <script type="module">
-    import * as sdk from './sdk/index.js';
-    import { mountHirselApp } from './ui/ui_host_web/web/host.js';
-
-    const note = document.getElementById('note');
-    const names = { webgpu: 'WebGPU', webgl2: 'WebGL2' };
-    let backend = '';
-
-    mountHirselApp({
-      canvas: document.getElementById('canvas'),
-      a11yRoot: document.getElementById('a11y-root'),
-      imeInput: document.getElementById('ime-input'),
-      sdkModule: sdk,
-      wasmUrl: './sdk/compute.wasm',
-      shaderBaseUrl: './ui/ui_host_web/web/shaders',
-      fonts: ['./fonts/Geist-Regular.ttf', './fonts/Geist-SemiBold.ttf', './fonts/Geist-Black.ttf'],
-      setup(web, limits) {
-        const step = web.step.bind(web);
-        web.step = (events, now, lim) => {
-          const began = performance.now();
-          const frame = step(events, now, lim);
-          if (frame.tag === 'Returned') web.spent(performance.now() - began, lim);
-          return frame;
-        };
-        return web.drawn_with(names[backend.toLowerCase()] ?? backend, limits);
-      },
-      onStatus(message) {
-        backend = message.match(/^Loading WASM \((.*)\)/)?.[1] ?? backend;
-        if (message.includes(' quads ')) note.hidden = true;
-      },
-    }).catch((err) => {
-      console.error(err);
-      note.hidden = false;
-      note.textContent = `The page could not start: ${err?.message ?? err}`;
-    });
-  </script>
+  <script type="module" src="./page.js"></script>
 </body>
 </html>

@@ -36,7 +36,7 @@ fn round(fonts: Dir, w: f32, h: f32) waits {
     drive.frames(mut p, 30)
     let night = sky(mut p)
     if day < 200 || night > 60 {
-        fail("the sky went from \(day) to \(night) at \(p.st.hour)")
+        fail("the sky went from \(day) to \(night) at \(p.st.look.hour)")
     }
 
     assert(drive.click_key(mut p, good_fences.play.KEY_OK))
@@ -52,4 +52,41 @@ fn a_round_on_a_desk(fonts: Dir) waits {
 @test
 fn a_round_on_a_phone(fonts: Dir) waits {
     round(fonts, 390.0f32, 844.0f32)
+}
+
+// The Time slider, set to night, is carried into the window next door, which shuts on it.
+@test
+fn a_stray_comes_home_with_its_value(fonts: Dir) waits {
+    let y = good_fences.flock.Yard(x: 1264.0f32, y: 140.0f32, w: 620.0f32, h: 660.0f32)
+    let mut p = drive.player_new(good_fences.app.W, good_fences.app.H, 1.0f32, drive.faces(fonts))
+    let mut next = drive.next_new(1.0f32, y, drive.faces(fonts))
+    drive.frames(mut p, 3)
+    assert(drive.click_key(mut p, good_fences.play.KEY_KEEP))
+    drive.frames(mut p, 210)
+    let time = good_fences.flock.TIME
+    p.st.look.hour = 23.0f32
+    p.st.other.hour = 12.0f32
+    good_fences.play.set_next(mut p.st, Some(y))
+    let c = p.st.field.critters[time]
+    drive.press(mut p, c.x, c.y - c.h - 6.0f32)
+    drive.frame_both(mut p, mut next)
+    for i in 1u64 .. 60 {
+        drive.point(
+            mut p,
+            c.x + (1500.0f32 - c.x) * good_fences.num.of_u64(i) / 59.0f32,
+            c.y - c.h - 6.0f32,
+        )
+        drive.frame_both(mut p, mut next)
+    }
+    drive.release(mut p, 1500.0f32, c.y - c.h - 6.0f32)
+    for _ in 0u64 .. 20 {
+        drive.frame_both(mut p, mut next)
+    }
+    assert(p.st.field.critters[time].away)
+    assert(sky(mut next) < 60)
+    good_fences.play.set_next(mut p.st, None)
+    drive.frames(mut p, 90)
+    assert(drive.herd(mut p, time, 900))
+    drive.frames(mut p, 30)
+    assert(sky(mut p) < 60)
 }

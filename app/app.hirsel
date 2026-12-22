@@ -51,6 +51,20 @@ pub fn turn(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg], touch
             rr.needs_redraw = true
         }
     }
+    match replace(mut st.sending, None) {
+        Some(take of) => {
+            let mut of = take of
+            match card.draw(st, mut of, rr.fonts) {
+                Some(take png) => {
+                    list.push(mut st.asks, Give(png: take png, words: scene.boast(of)))
+                },
+                None => {
+                    st.sending = Some(take of)
+                },
+            }
+        },
+        None => {},
+    }
     moving
 }
 
@@ -58,7 +72,7 @@ pub fn picture(
     st: play.State,
     mut rr: ui_core.root.RenderRoot[play.Msg],
 ) -> ui_core.vnode.Element[play.Msg] {
-    let pal = palette.at(st.hour, st.dye)
+    let pal = palette.at(st.look.hour, st.look.dye)
     let _ = ui_core.root.set_focus_look(
         mut rr,
         ui_widgets.theme.focus_look(palette.theme(pal, st.fonts.regular)),

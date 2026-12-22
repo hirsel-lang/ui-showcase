@@ -10,13 +10,29 @@ pkg_v1.Package(
         ("palette.hirsel", "palette"),
         ("flock.hirsel", "flock"),
         ("dials.hirsel", "dials"),
+        ("sound.hirsel", "sound"),
         ("play.hirsel", "play"),
         ("panel.hirsel", "panel"),
         ("scene.hirsel", "scene"),
+        ("card.hirsel", "card"),
         ("app.hirsel", "app"),
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "ui_test",
+            Published(
+                package: "hirsel.ai/ui_test",
+                major: 0,
+                root: "sha256:2f2af8d292dd00d08fdf30909514a87f72996c50f31895db3dd61506c7f5afc3",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/ui",
+                    rev: "3e0d076ea112861287b6b2608c41c16ec29fc2f3",
+                    dir: Some("ui_test"),
+                ),
+                authority: [],
+            ),
+        ),
         (
             "ui_widgets",
             Published(

@@ -21,6 +21,20 @@ pkg_v1.Package(
             ),
         ),
         (
+            "ui_apple_darwin",
+            Published(
+                package: "hirsel.ai/ui_apple_darwin",
+                major: 0,
+                root: "sha256:5bb4dc50b7e26bed6d52acbaefcec2db4a69b3c1bfe4997bedd4b39f87b713f3",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/ui",
+                    rev: "3e0d076ea112861287b6b2608c41c16ec29fc2f3",
+                    dir: Some("ui_apple_darwin"),
+                ),
+                authority: [Foreign],
+            ),
+        ),
+        (
             "ui_core",
             Published(
                 package: "hirsel.ai/ui_core",
@@ -39,9 +53,11 @@ pkg_v1.Package(
         grants: Some([
             Foreign("hirsel.ai/ui_host_darwin@0/host/DarwinWin"),
             Foreign("hirsel.ai/ui_host_darwin@0/host/DarwinGpu"),
+            Foreign("hirsel.ai/ui_apple_darwin@0/audio/DarwinAudio"),
             Clock,
             Stderr,
             ReadOnlyDir("assets/fonts"),
+            Dir("pictures"),
         ]),
     )),
     build: Some(Build(root_limit: Some(536870912))),

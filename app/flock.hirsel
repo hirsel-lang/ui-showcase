@@ -27,7 +27,7 @@ const WALK: f32 = 250.0
 
 const DOG_SPEED: f32 = 900.0
 
-pub type Mode: key =
+pub type Mode: key + codec =
 // In its row of the window.
     Home
     // In the air between two places.
@@ -37,8 +37,10 @@ pub type Mode: key =
     // On its way through the gate.
     | Entering
 
-pub type Critter {
+pub type Critter: codec {
     mode: Mode,
+    // On the ground next door.
+    away: bool,
     x: f32,
     y: f32,
     vx: f32,
@@ -59,6 +61,23 @@ pub type Critter {
     from_y: f32,
     to_x: f32,
     to_y: f32,
+}
+
+// The ground next door: a second window, its corner in the first one's points. That window can
+// be anywhere on the desktop, over the first one too.
+pub type Yard: codec {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+// Where feet can go.
+pub type Ground {
+    l: f32,
+    r: f32,
+    top: f32,
+    low: f32,
 }
 
 pub type Pen {
@@ -88,8 +107,12 @@ pub type Event =
     // The last button is not going in while others are out.
     | Balked
     | Landed(x: f32, y: f32)
+    // Into the other window, or back.
+    | Crossed(u64)
+    // One that was calm has seen the dog.
+    | Startled(u64)
 
-pub type Dog {
+pub type Dog: codec {
     x: f32,
     y: f32,
     vx: f32,
@@ -109,6 +132,7 @@ pub type Field {
     w: f32,
     h: f32,
     pen: Pen,
+    next: Option[Yard],
     top: f32,
     critters: List[Critter],
     dog: Dog,
@@ -219,6 +243,7 @@ pub fn field_new(w: f32, h: f32) -> Field {
             mut critters,
             Critter(
                 mode: Home,
+                away: false,
                 x: x,
                 y: y,
                 vx: 0.0f32,
@@ -242,6 +267,7 @@ pub fn field_new(w: f32, h: f32) -> Field {
         w: w,
         h: h,
         pen: pen,
+        next: None,
         top: h * 0.5f32,
         critters: take critters,
         dog: Dog(
@@ -272,14 +298,16 @@ pub fn resize(mut f: Field, w: f32, h: f32, open: f32) {
     f.h = h
     f.pen = pen_at(w, h, open)
     f.top = field_top(f.pen, w, h)
-    f.dog.x = f.dog.x * sx
-    f.dog.y = f.dog.y * sy
+    if !dog_away(f) {
+        f.dog.x = f.dog.x * sx
+        f.dog.y = f.dog.y * sy
+    }
     for i in 0 .. COUNT {
         if f.critters[i].mode == Home {
             let (x, y) = slot(f.pen, i)
             f.critters[i].x = x
             f.critters[i].y = y
-        } else {
+        } else if !f.critters[i].away {
             f.critters[i].x = f.critters[i].x * sx
             f.critters[i].y = f.critters[i].y * sy
             f.critters[i].to_x = f.critters[i].to_x * sx
@@ -293,7 +321,128 @@ fn field_top(pen: Pen, w: f32, h: f32) -> f32 noalloc {
     if pen.below {
         pen.y + pen.h + 10.0f32
     } else {
-        h - 0.42f32 * num.hi(w / land.PLATE_W, h / land.PLATE_H) * land.PLATE_H
+        brow(w, h)
+    }
+}
+
+// The same in a window with no pen in it.
+pub fn brow(w: f32, h: f32) -> f32 noalloc {
+    h - 0.42f32 * num.hi(w / land.PLATE_W, h / land.PLATE_H) * land.PLATE_H
+}
+
+pub fn here(f: Field) -> Ground noalloc {
+    Ground(l: left_edge(f), r: f.w, top: f.top, low: f.h)
+}
+
+pub fn yard(y: Yard) -> Ground noalloc {
+    Ground(l: y.x, r: y.x + y.w, top: y.y + brow(y.w, y.h), low: y.y + y.h)
+}
+
+fn ground(f: Field, away: bool) -> Ground noalloc {
+    match f.next {
+        Some(y) => if away {
+            yard(y)
+        } else {
+            here(f)
+        },
+        None => here(f),
+    }
+}
+
+fn within(g: Ground, x: f32, y: f32) -> bool noalloc {
+    num.gt(x, g.l) && num.lt(x, g.r) && num.gt(y, g.top) && num.lt(y, g.low)
+}
+
+// Whether `x`, `y` is anywhere in the other window, its sky too.
+pub fn in_yard(f: Field, x: f32, y: f32) -> bool noalloc {
+    match f.next {
+        Some(o) => within(Ground(l: o.x, r: o.x + o.w, top: o.y, low: o.y + o.h), x, y),
+        None => false,
+    }
+}
+
+pub fn dog_away(f: Field) -> bool noalloc {
+    in_yard(f, f.dog.to_x, f.dog.to_y)
+}
+
+// The other window opened, moved, or went. What stands in it moves with it, and jumps back
+// when it goes.
+pub fn set_next(mut f: Field, next: Option[Yard]) {
+    let (dx, dy) = match (f.next, next) {
+        (Some(a), Some(b)) => (b.x - a.x, b.y - a.y),
+        _ => (0.0f32, 0.0f32),
+    }
+    f.next = next
+    let shut = match next {
+        Some(_) => false,
+        None => true,
+    }
+    let g = here(f)
+    for i in 0 .. COUNT {
+        if !f.critters[i].away {
+            continue
+        }
+        if shut {
+            let c = f.critters[i]
+            f.critters[i].away = false
+            leap(
+                mut f.critters[i],
+                g.r - c.w * 0.5f32 - 20.0f32 - 90.0f32 * num.pick(i, 61),
+                num.lerp(g.top + 70.0f32, g.low - 24.0f32, num.pick(i, 62)),
+            )
+            list.push(mut f.events, Crossed(i))
+        } else if f.critters[i].mode != Held {
+            f.critters[i].x += dx
+            f.critters[i].y += dy
+            f.critters[i].from_x += dx
+            f.critters[i].from_y += dy
+            f.critters[i].to_x += dx
+            f.critters[i].to_y += dy
+        }
+    }
+}
+
+// Fits the field to a window with nothing in it but the hill.
+pub fn resize_bare(mut f: Field, w: f32, h: f32) noalloc {
+    f.w = w
+    f.h = h
+    f
+        .pen = Pen(
+        x: 0.0f32,
+        y: 0.0f32,
+        w: 0.0f32,
+        h: 0.0f32,
+        row: 0.0f32,
+        gate_x: 0.0f32,
+        gate_y: 0.0f32,
+        gate_half: 0.0f32,
+        below: true,
+    )
+    f.top = brow(w, h)
+}
+
+// The one nearest the other window goes to see what is there.
+pub fn stray(mut f: Field) {
+    let o = match f.next {
+        Some(y) => yard(y),
+        None => return (),
+    }
+    let mut best: Option[u64] = None
+    let mut least = 0.0f32
+    for i in 0 .. COUNT {
+        let c = f.critters[i]
+        if c.away || c.mode != Loose || i == OK {
+            continue
+        }
+        let far = num.hypot((o.l + o.r) * 0.5f32 - c.x, (o.top + o.low) * 0.5f32 - c.y)
+        if best == None || num.lt(far, least) {
+            best = Some(i)
+            least = far
+        }
+    }
+    match best {
+        Some(i) => cross(mut f, i),
+        None => {},
     }
 }
 
@@ -316,13 +465,15 @@ pub fn out(f: Field) -> u64 noalloc {
 }
 
 pub fn point_dog(mut f: Field, x: f32, y: f32) noalloc {
-    let l = if f.pen.below {
-        14.0f32
+    let away = in_yard(f, x, y)
+    let g = ground(f, away)
+    let l = if away || f.pen.below {
+        g.l + 14.0f32
     } else {
-        left_edge(f) + 40.0f32
+        g.l + 40.0f32
     }
-    f.dog.to_x = num.clamp(x, l, f.w - 14.0f32)
-    f.dog.to_y = num.clamp(y + 12.0f32, f.top + 10.0f32, f.h - 8.0f32)
+    f.dog.to_x = num.clamp(x, l, g.r - 14.0f32)
+    f.dog.to_y = num.clamp(y + 12.0f32, g.top + 10.0f32, g.low - 8.0f32)
 }
 
 pub fn bark(mut f: Field) noalloc {
@@ -369,6 +520,55 @@ fn leap(mut c: Critter, x: f32, y: f32) noalloc {
     c.scare = 1.0f32
 }
 
+// What is past an edge of the ground.
+type Edge: key =
+    Shut
+    // The other window lies over this one or under it, so its ground goes on from here.
+    | Walk
+    // The other window is over that way.
+    | Jump
+
+fn edge(jump: bool, walk: bool) -> Edge noalloc {
+    if walk {
+        Walk
+    } else if jump {
+        Jump
+    } else {
+        Shut
+    }
+}
+
+// The left, right, top and bottom edges of `g`, which `c` stands on.
+fn edges(f: Field, c: Critter, g: Ground) -> (Edge, Edge, Edge, Edge) noalloc {
+    let o = match f.next {
+        Some(_) => ground(f, !c.away),
+        None => return (Shut, Shut, Shut, Shut),
+    }
+    // Behind the left edge of the first window's hill is the pen.
+    let left = if c.away {
+        edge(!num.gt(o.r, g.l + 60.0f32), within(o, g.l - 2.0f32, c.y))
+    } else {
+        Shut
+    }
+    (
+        left,
+        edge(!num.lt(o.l, g.r - 60.0f32), within(o, g.r + 2.0f32, c.y)),
+        edge(!num.gt(o.low, g.top + 60.0f32), false),
+        edge(!num.lt(o.top, g.low - 60.0f32), within(o, c.x, g.low + 2.0f32)),
+    )
+}
+
+// Sends one to the nearest place in the other window, or back.
+fn cross(mut f: Field, i: u64) {
+    let c = f.critters[i]
+    let g = ground(f, !c.away)
+    let x = num.clamp(c.x, g.l + c.w * 0.5f32 + 26.0f32, g.r - c.w * 0.5f32 - 26.0f32)
+    let y = num.clamp(c.y, g.top + 60.0f32, g.low - 24.0f32)
+    f.critters[i].away = !c.away
+    leap(mut f.critters[i], x, y)
+    list.push(mut f.events, Crossed(i))
+}
+
 pub fn grab(mut f: Field, kind: u64) -> bool noalloc {
     if f.critters[kind].mode != Loose {
         return false
@@ -394,16 +594,29 @@ pub fn drop(mut f: Field, kind: u64) {
     }
     let p = f.pen
     let c = f.critters[kind]
-    let inside = num.gt(c.x, p.x - 20.0f32)
+    let over = in_yard(f, c.x, c.y - 2.0f32)
+    let inside = !over
+        && num.gt(c.x, p.x - 20.0f32)
         && num.lt(c.x, p.x + p.w + 20.0f32)
         && num.gt(c.y, p.y)
         && num.lt(c.y, p.y + p.h + 30.0f32)
     if inside {
         enter(mut f, kind)
-    } else {
-        f.critters[kind].mode = Loose
-        f.critters[kind].t = 0.0f32
-        f.critters[kind].scare = 0.8f32
+        return
+    }
+    if over != c.away {
+        f.critters[kind].away = over
+        list.push(mut f.events, Crossed(kind))
+    }
+    f.critters[kind].mode = Loose
+    f.critters[kind].t = 0.0f32
+    f.critters[kind].scare = 0.8f32
+    // Let go of over the desktop, or up in the sky: down it comes.
+    let g = ground(f, over)
+    let x = num.clamp(c.x, g.l + c.w * 0.5f32 + 8.0f32, g.r - c.w * 0.5f32 - 8.0f32)
+    let y = num.clamp(c.y, g.top + 50.0f32, g.low - 16.0f32)
+    if num.gt(num.hypot(x - c.x, y - c.y), 60.0f32) {
+        leap(mut f.critters[kind], x, y)
     }
 }
 
@@ -429,7 +642,7 @@ fn enter(mut f: Field, kind: u64) {
     f.critters[kind].mode = Entering
 }
 
-pub fn step(mut f: Field, w: Weather) {
+pub fn step(mut f: Field, w: Weather, there: Weather) {
     f.t += STEP
     f.balked += STEP
     f.patience += STEP
@@ -438,7 +651,16 @@ pub fn step(mut f: Field, w: Weather) {
         f.critters[i].t += STEP
         let mode = f.critters[i].mode
         if mode == Loose {
-            roam(mut f, i, w)
+            let calm = num.lt(f.critters[i].scare, 0.12f32)
+            let about = if f.critters[i].away {
+                there
+            } else {
+                w
+            }
+            roam(mut f, i, about)
+            if calm && num.gt(f.critters[i].scare, 0.3f32) {
+                list.push(mut f.events, Startled(i))
+            }
         } else if mode == Leaping {
             fly(mut f.critters[i], 0.75f32, 96.0f32)
             if num.gt(f.critters[i].t, 0.75f32) {
@@ -512,7 +734,8 @@ pub fn dog_speed(f: Field) -> f32 noalloc {
 // How near the dog has to be to frighten anyone. A bark carries further, and at night they
 // let it closer.
 pub fn reach_of(f: Field, night: f32) -> f32 noalloc {
-    let small = num.clamp((f.w - left_edge(f)) / 740.0f32, 0.62f32, 1.0f32)
+    let g = ground(f, dog_away(f))
+    let small = num.clamp((g.r - g.l) / 740.0f32, 0.62f32, 1.0f32)
     let loud = num.unit(1.0f32 - f.dog.barked / 0.5f32)
     (FLEE * small + loud * 130.0f32) * (1.0f32 - night * 0.55f32)
 }
@@ -521,7 +744,9 @@ fn roam(mut f: Field, i: u64, w: Weather) {
     let mut c = f.critters[i]
     let pen = f.pen
     let mid = c.y - c.h * 0.5f32
-    let small = num.clamp((f.w - left_edge(f)) / 740.0f32, 0.62f32, 1.0f32)
+    let g = ground(f, c.away)
+    let small = num.clamp((g.r - g.l) / 740.0f32, 0.62f32, 1.0f32)
+    let (out_l, out_r, out_t, out_b) = edges(f, c, g)
     let asleep = w.night * 0.55f32
 
     // The dog. A bark frightens more, too.
@@ -581,12 +806,20 @@ fn roam(mut f: Field, i: u64, w: Weather) {
         dx = hx * v
         dy = hy * v
         // Close to the gate it is the obvious way out.
-        let pull = num.unit(1.0f32 - gate_far / 190.0f32)
+        let pull = if c.away {
+            0.0f32
+        } else {
+            num.unit(1.0f32 - gate_far / 190.0f32)
+        }
         dx += to_gx / gate_far * run * 0.7f32 * pull
         dy += to_gy / gate_far * run * 0.7f32 * pull
         // Nobody can get round behind one in a corner, so it does not stay there.
-        dx -= run * 0.9f32 * num.unit((c.x + c.w * 0.5f32 - f.w + 80.0f32) / 80.0f32)
-        dy -= run * 0.7f32 * num.unit((c.y - f.h + 56.0f32) / 56.0f32)
+        if out_r == Shut {
+            dx -= run * 0.9f32 * num.unit((c.x + c.w * 0.5f32 - g.r + 80.0f32) / 80.0f32)
+        }
+        if out_b == Shut {
+            dy -= run * 0.7f32 * num.unit((c.y - g.low + 56.0f32) / 56.0f32)
+        }
     } else if num.gt(num.noise(f.t * 0.35f32 + num.of_u64(i) * 17.0f32, 0.5f32, 91), 0.52f32) {
         let turn = num.noise(f.t * 0.23f32, num.of_u64(i) * 9.0f32 + 0.5f32, 92) * 12.566f32
         dx = num.cos(turn) * 26.0f32 * pace * (1.0f32 - w.night)
@@ -635,24 +868,28 @@ fn roam(mut f: Field, i: u64, w: Weather) {
     dx += w.wind * 3.2f32 * grip * (0.6f32 + 0.8f32 * num.noise(f.t * 0.7f32, 0.5f32, 93))
 
     // The window's edges give a little.
-    let l = left_edge(f) + c.w * 0.5f32
-    let r = f.w - c.w * 0.5f32 - 6.0f32
+    let l = g.l + c.w * 0.5f32
+    let r = g.r - c.w * 0.5f32 - 6.0f32
     let ahead = pen.below && num.lt(float.abs(c.x - pen.gate_x), pen.gate_half)
-    let top = f.top
+    let top = g.top
         + if ahead {
             0.0f32
         } else {
             40.0f32
         }
-    let low = f.h - 14.0f32
-    dx += num.hi(30.0f32 - (r - c.x), 0.0f32) * -7.0f32
-    if pen.below {
+    let low = g.low - 14.0f32
+    if out_r == Shut {
+        dx += num.hi(30.0f32 - (r - c.x), 0.0f32) * -7.0f32
+    }
+    if (c.away || pen.below) && out_l == Shut {
         dx += num.hi(30.0f32 - (c.x - l), 0.0f32) * 7.0f32
     }
-    if !ahead {
+    if !ahead && out_t == Shut {
         dy += num.hi(26.0f32 - (c.y - top), 0.0f32) * 7.0f32
     }
-    dy += num.hi(20.0f32 - (low - c.y), 0.0f32) * -7.0f32
+    if out_b == Shut {
+        dy += num.hi(20.0f32 - (low - c.y), 0.0f32) * -7.0f32
+    }
 
     let grab_on = if w.gravity {
         7.0f32
@@ -705,13 +942,43 @@ fn roam(mut f: Field, i: u64, w: Weather) {
     } else {
         float.abs(c.y - c.h * 0.5f32 - pen.gate_y)
     }
-    let through = num.lt(edge, 26.0f32) && num.lt(off, pen.gate_half) && num.gt(c.t, 0.4f32)
+    let through = !c.away
+        && num.lt(edge, 26.0f32)
+        && num.lt(off, pen.gate_half)
+        && num.gt(c.t, 0.4f32)
 
-    c.x = num.clamp(c.x, l, r)
-    c.y = num.clamp(c.y, top, low)
+    // The windows overlap here, so it walks from one into the other, or the window was dropped on it.
+    let over = in_yard(f, c.x, c.y - 2.0f32)
+    if over != c.away
+        && (over || within(Ground(l: left_edge(f), r: f.w, top: 0.0f32, low: f.h), c.x, c.y)) {
+        c.away = over
+        f.critters[i] = c
+        list.push(mut f.events, Crossed(i))
+        let to = ground(f, over)
+        if !within(to, c.x, c.y) {
+            leap(mut f.critters[i], c.x, num.clamp(c.y, to.top + 60.0f32, to.low - 24.0f32))
+        }
+        return
+    }
+    let jumps = (out_l == Jump && num.lt(c.x, l))
+        || (out_r == Jump && num.gt(c.x, r))
+        || (out_t == Jump && num.lt(c.y, top))
+        || (out_b == Jump && num.gt(c.y, low))
+    if out_l != Walk {
+        c.x = num.hi(c.x, l)
+    }
+    if out_r != Walk {
+        c.x = num.lo(c.x, r)
+    }
+    c.y = num.hi(c.y, top)
+    if out_b != Walk {
+        c.y = num.lo(c.y, low)
+    }
     f.critters[i] = c
     if through && num.gt(c.scare, 0.02f32) {
         enter(mut f, i)
+    } else if jumps && num.gt(c.t, 0.4f32) {
+        cross(mut f, i)
     }
 }
 

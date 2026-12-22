@@ -1,4 +1,18 @@
-// Good Fences in a Wayland window, drawn with Vulkan.
+// Good Fences in a Wayland window or two, drawn with Vulkan.
+
+type Pane {
+    win: ui_host_linux.host.LinuxWindow,
+    sess: ui_core.app.AppSession[good_fences.play.Msg],
+    st: good_fences.play.State,
+    moving: bool,
+}
+
+type Caps {
+    win: Foreign[ui_host_linux.host.LinuxWin],
+    gpu: Foreign[ui_host_linux.host.LinuxGpu],
+    clock: Clock,
+    fonts: Dir,
+}
 
 fn read(dir: Dir, path: String) -> Bytes waits {
     let mut raw: Bytes = list.new()
@@ -6,70 +20,167 @@ fn read(dir: Dir, path: String) -> Bytes waits {
     raw
 }
 
-pub fn main(
-    win_cap: Foreign[ui_host_linux.host.LinuxWin],
-    gpu_cap: Foreign[ui_host_linux.host.LinuxGpu],
-    clock: Clock,
-    err: Stderr,
-    fonts: Dir,
-) -> Result[(), ui_host_linux.host.HostError] waits {
-    let regular = read(fonts, "Geist-Regular.ttf")
-    let semi = read(fonts, "Geist-SemiBold.ttf")
-    let black = read(fonts, "Geist-Black.ttf")
-    if list.len(regular) == 0 {
-        let _ = stderr.write(
-            err,
-            "Run this from the top of the repository: it reads assets/fonts.\n",
-        )
-    }
+fn pane(
+    caps: Caps,
+    title: String,
+    w: f32,
+    h: f32,
+) -> Result[Pane, ui_host_linux.host.HostError] waits {
     // With no shaders given the host uses the ones built into it.
     let no_vert: Bytes = list.new()
     let no_frag: Bytes = list.new()
-    let mut win = ui_host_linux.host.open_window(
-        win_cap,
-        gpu_cap,
-        good_fences.app.TITLE,
-        good_fences.num.whole(good_fences.app.W),
-        good_fences.num.whole(good_fences.app.H),
+    let win = ui_host_linux.host.open_window(
+        caps.win,
+        caps.gpu,
+        title,
+        good_fences.num.whole(w),
+        good_fences.num.whole(h),
         no_vert,
         no_frag,
     )?
     let mut sess: ui_core.app.AppSession[
         good_fences.play.Msg,
-    ] = ui_core.app.session_new(
-        good_fences.app.W,
-        good_fences.app.H,
-        ui_host_linux.host.scale_factor(win),
+    ] = ui_core.app.session_new(w, h, ui_host_linux.host.scale_factor(win))
+    let mut st = good_fences.app.open(
+        mut sess.root,
+        read(caps.fonts, "Geist-Regular.ttf"),
+        read(caps.fonts, "Geist-SemiBold.ttf"),
+        read(caps.fonts, "Geist-Black.ttf"),
     )
-    let mut st = good_fences.app.open(mut sess.root, take regular, take semi, take black)
     st.dials.drawn_by = "Vulkan"
-    let mut moving = true
-    while !ui_host_linux.host.should_close(win) {
-        let wait = ui_core.app.wait_ms(sess, moving, false)
-        ui_host_linux.host.pump_into_root(mut win, mut sess.root, clock, wait)
-        let began = host.mono_ns(clock)
-        let mut touched = moving
-        let sigs = ui_core.root.drain_signals(mut sess.root)
-        for take s in take sigs {
-            match good_fences.play.on_signal(mut st, mut sess.root, take s) {
-                None => {
-                    touched = true
+    Ok(Pane(win: take win, sess: take sess, st: take st, moving: true))
+}
+
+// Waits for input and hands it to the app. True when it was given any.
+fn take_in(mut p: Pane, clock: Clock, wait: u32) -> bool waits {
+    ui_host_linux.host.pump_into_root(mut p.win, mut p.sess.root, clock, wait)
+    let mut touched = false
+    let sigs = ui_core.root.drain_signals(mut p.sess.root)
+    for take s in take sigs {
+        match good_fences.play.on_signal(mut p.st, take s) {
+            None => {
+                touched = true
+            },
+            Some(other) => {
+                ui_host_linux.host.handle_host_signal(mut p.win, mut p.sess.root, other)
+            },
+        }
+    }
+    touched
+}
+
+fn draw(
+    mut p: Pane,
+    clock: Clock,
+    touched: bool,
+) -> Result[(), ui_host_linux.host.HostError] waits {
+    let began = host.mono_ns(clock)
+    p.moving = good_fences.app.turn(mut p.st, mut p.sess.root, touched || p.moving)
+    let spent = host.mono_ns(clock) - began
+    if ui_host_linux.host.present_root(
+        mut p.win,
+        mut p.sess.root,
+        good_fences.scene.backdrop(p.st),
+    )? {
+        good_fences.dials.shown(mut p.st.dials, p.sess.root, host.mono_ns(clock), spent)
+    }
+    Ok(())
+}
+
+// Wayland tells no window where it is, so the second one counts as standing to the right.
+fn beside(first: Pane, next: Pane) -> good_fences.flock.Yard {
+    let a = first.sess.root.viewport
+    let b = next.sess.root.viewport
+    good_fences.flock.Yard(x: a.w + 24.0f32, y: a.h - b.h, w: b.w, h: b.h)
+}
+
+fn keep(
+    pictures: Dir,
+    win: ui_host_linux.host.LinuxWindow,
+    png: Bytes,
+    words: String,
+) -> String waits {
+    match std.file.write(pictures, "good-fences.png", png) {
+        Ok(()) => {
+            ui_host_linux.host.clipboard_set(win, words)
+            "Saved as pictures/good-fences.png. Your time is on the clipboard."
+        },
+        Error(_) => "The folder “pictures” would not take it.",
+    }
+}
+
+pub fn main(
+    win_cap: Foreign[ui_host_linux.host.LinuxWin],
+    gpu_cap: Foreign[ui_host_linux.host.LinuxGpu],
+    clock: Clock,
+    net: Net,
+    err: Stderr,
+    fonts: Dir,
+    pictures: Dir,
+) -> Result[(), ui_host_linux.host.HostError] waits {
+    let caps = Caps(win: win_cap, gpu: gpu_cap, clock: clock, fonts: fonts)
+    if list.len(read(fonts, "Geist-Regular.ttf")) == 0 {
+        let _ = stderr.write(
+            err,
+            "Run this from the top of the repository: it reads assets/fonts.\n",
+        )
+    }
+    let mut speaker = pulse.open(net, clock)
+    let mut first = pane(caps, good_fences.app.TITLE, good_fences.app.W, good_fences.app.H)?
+    first.st.can = good_fences.play.Can(next: true, sound: pulse.working(speaker))
+    let mut next: Option[Pane] = None
+    while !ui_host_linux.host.should_close(first.win) {
+        let wait = ui_core.app.wait_ms(first.sess, first.moving || pulse.busy(speaker), false)
+        let touched = take_in(mut first, clock, wait)
+        match next {
+            Some(mut p) => {
+                let _ = take_in(mut p, clock, 0)
+                let y = beside(first, p)
+                good_fences.play.set_next(mut first.st, Some(y))
+                good_fences.play.hear(mut first.st, mut p.st)
+            },
+            None => {},
+        }
+        draw(mut first, clock, touched)?
+        let mut shut = false
+        match next {
+            Some(mut p) => {
+                good_fences.play.show(first.st, mut p.st)
+                draw(mut p, clock, true)?
+                shut = ui_host_linux.host.should_close(p.win)
+            },
+            None => {},
+        }
+        let asks = replace(mut first.st.asks, list.new())
+        for take ask in take asks {
+            match take ask {
+                OpenNext(w, h) => match pane(caps, "The next field", w, h) {
+                    Ok(take p) => {
+                        let mut p = take p
+                        good_fences.play.become_next(mut p.st)
+                        next = Some(take p)
+                    },
+                    Error(_) => {
+                        good_fences.play.refused(mut first.st)
+                    },
                 },
-                Some(other) => {
-                    ui_host_linux.host.handle_host_signal(mut win, mut sess.root, other)
+                ShutNext => {
+                    shut = true
+                },
+                Tell(_) => {},
+                Play(take wav) => {
+                    pulse.play(mut speaker, wav)
+                },
+                Give(png: take png, words: take words) => {
+                    first.st.sent = keep(pictures, first.win, png, words)
                 },
             }
         }
-        moving = good_fences.app.turn(mut st, mut sess.root, touched)
-        let spent = host.mono_ns(clock) - began
-        if ui_host_linux.host.present_root(
-            mut win,
-            mut sess.root,
-            good_fences.scene.backdrop(st),
-        )? {
-            good_fences.dials.shown(mut st.dials, sess.root, host.mono_ns(clock), spent)
+        if shut {
+            next = None
+            good_fences.play.set_next(mut first.st, None)
         }
+        pulse.turn(mut speaker)
     }
-    ui_host_linux.host.close_window(take win)
     Ok(())
 }

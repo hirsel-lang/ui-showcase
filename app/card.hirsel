@@ -1,0 +1,67 @@
+// The picture to send when they are all home. Drawing it takes the processor a few seconds, so
+// it is done in strips, one a turn.
+
+// In points. Each is a pixel and a quarter, so the file is 1200 by 630.
+const W: f32 = 960.0
+
+const H: f32 = 504.0
+
+const SCALE: f32 = 1.25
+
+const WIDE: u32 = 1200
+
+const HIGH: u32 = 630
+
+const STRIP: u32 = 18
+
+// Draws one more strip. The whole file once there are no more to draw.
+pub fn draw(
+    st: play.State,
+    mut of: play.Sending,
+    fonts: ui_text.text.FontRegistry,
+) -> Option[Bytes] {
+    let posed = play.portrait(st, of, W, H)
+    let high = num.of_u32(STRIP) / SCALE
+    let mut rr: ui_core.root.RenderRoot[play.Msg] = ui_core.root.root_new(W, high, SCALE)
+    rr.fonts = clone(fonts)
+    let v = ui_core.vnode.box_v(
+        [W(W), H(high), Clip],
+        [
+            ui_core.vnode.overlay(
+                0,
+                ui_core.vnode.spec_inline(
+                    AnchorTopLeft,
+                    AnchorTopLeft,
+                    0.0f32,
+                    -high * num.of_u32(of.strips),
+                ),
+                [],
+                scene.card(posed, mut rr.tree.regions),
+            ),
+        ],
+    )
+    ui_core.root.set_view(mut rr, take v)
+    ui_core.root.redraw(mut rr)
+    let drawn = ui_test.raster.render_scene_with_images(
+        rr.scene,
+        rr.fonts.outlines,
+        rr.images,
+        WIDE,
+        STRIP,
+        SCALE,
+        scene.backdrop(posed),
+    )
+    list.append(mut of.pixels, drawn.pixels)
+    of.strips += 1
+    if of.strips * STRIP < HIGH {
+        return None
+    }
+    Some(ui_test
+        .png
+        .encode_rgba(ui_test.raster.FrameBuffer(
+        width: WIDE,
+        height: HIGH,
+        pixels: replace(mut of.pixels, list.new()),
+        owners: list.new(),
+    )))
+}

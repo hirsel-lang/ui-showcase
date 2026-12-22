@@ -3,7 +3,7 @@ pkg_v1.Package(
     version: "0.1.0",
     min_hirsel: "0.6.0",
     charge: ChargeV1,
-    sources: [("main.hirsel", "main")],
+    sources: [("main.hirsel", "main"), ("pulse.hirsel", "pulse")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         (
@@ -40,8 +40,11 @@ pkg_v1.Package(
             Foreign("hirsel.ai/ui_host_linux@0/host/LinuxWin"),
             Foreign("hirsel.ai/ui_host_linux@0/host/LinuxGpu"),
             Clock,
+            Net(UnixRoot(label: "users", path: "/run/user")),
+            Net(UnixConnect(label: "users", path: "1000/pulse/native")),
             Stderr,
             ReadOnlyDir("assets/fonts"),
+            Dir("pictures"),
         ]),
     )),
     build: Some(Build(root_limit: Some(536870912))),

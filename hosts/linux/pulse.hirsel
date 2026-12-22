@@ -1,0 +1,303 @@
+// Sound on Linux: PulseAudio's own protocol, which PipeWire answers too, over the user's socket.
+// Each clip is a stream of its own, so the server does the mixing. Nothing here waits, and with
+// no server there is no sound.
+
+// The oldest version both servers still speak. Its messages are the shortest.
+const VERSION: u32 = 8
+
+const CONTROL: u32 = 0xffffffff
+
+const ERROR: u32 = 0
+
+const REPLY: u32 = 2
+
+const CREATE_STREAM: u32 = 3
+
+const DELETE_STREAM: u32 = 4
+
+const AUTH: u32 = 8
+
+const NAME: u32 = 9
+
+const DRAIN: u32 = 12
+
+// Where the server listens for the first user of a desktop. `hirsel.hdata` grants the same path.
+const SOCKET: String = "1000/pulse/native"
+
+// A WAV file's own header.
+const HEADER: u64 = 44
+
+const RATE: u32 = 22050
+
+const HEAD: u64 = 20
+
+// Longer than any message a server sends to someone who only plays.
+const LONGEST: u32 = 65536
+
+// Room for what one read brings.
+const ROOM: u64 = 4096
+
+type Clip {
+    tag: u32,
+    samples: Bytes,
+}
+
+type Line {
+    // The answer to this says that the clip has been heard.
+    tag: u32,
+    channel: u32,
+}
+
+type Wire {
+    read: ReadHalf,
+    write: WriteHalf,
+}
+
+pub type Speaker {
+    clock: Clock,
+    wire: Option[Wire],
+    out: Bytes,
+    heard: Bytes,
+    tag: u32,
+    // Clips whose stream is being made, and streams still sounding.
+    clips: List[Clip],
+    lines: List[Line],
+}
+
+pub fn open(grant: Net, clock: Clock) -> Speaker waits {
+    let wire = match host.connect_unix(grant, "users", SOCKET, soon(clock, 200)) {
+        Ok(take socket) => {
+            let (take read, take write) = net.split(take socket)
+            Some(Wire(read: take read, write: take write))
+        },
+        Error(_) => None,
+    }
+    let mut s = Speaker(
+        clock: clock,
+        wire: take wire,
+        out: list.new(),
+        heard: list.new(),
+        tag: 0,
+        clips: list.new(),
+        lines: list.new(),
+    )
+    // The server knows whose socket this is, so the cookie can be blank.
+    let mut hello = command(mut s, AUTH)
+    number(mut hello, VERSION)
+    list.push(mut hello, b'x')
+    list.put_word_be(mut hello, 256u32)
+    list.fill(mut hello, 256, 0u8)
+    send(mut s, CONTROL, hello)
+    let mut name = command(mut s, NAME)
+    text(mut name, "Good Fences")
+    send(mut s, CONTROL, name)
+    s
+}
+
+pub fn working(s: Speaker) -> bool noalloc {
+    match s.wire {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+// Whether `turn` still has something to do.
+pub fn busy(s: Speaker) -> bool noalloc {
+    working(s) && (list.len(s.out) > 0 || list.len(s.clips) > 0 || list.len(s.lines) > 0)
+}
+
+// Plays a WAV file made by `good_fences.sound`.
+pub fn play(mut s: Speaker, wav: Bytes) {
+    if !working(s) || list.len(wav) <= HEADER {
+        return
+    }
+    let mut m = command(mut s, CREATE_STREAM)
+    let tag = s.tag
+    text(mut m, "Sheep")
+    // 16-bit samples, left and right.
+    list.append(mut m, b"a\x03\x02")
+    list.put_word_be(mut m, RATE)
+    list.append(mut m, b"m\x02\x01\x02")
+    // On any sink, with room for the whole clip, heard from its first sample.
+    number(mut m, CONTROL)
+    list.push(mut m, b'N')
+    number(mut m, CONTROL)
+    list.push(mut m, b'0')
+    number(mut m, RATE / 4)
+    number(mut m, 4)
+    number(mut m, CONTROL)
+    number(mut m, 0)
+    list.append(mut m, b"v\x02")
+    list.put_word_be(mut m, 65536u32)
+    list.put_word_be(mut m, 65536u32)
+    send(mut s, CONTROL, m)
+    list.push(mut s.clips, Clip(tag: tag, samples: clone(list.slice(wav, HEADER, list.len(wav)))))
+}
+
+// Sends what is waiting and reads the answers.
+pub fn turn(mut s: Speaker) waits {
+    if !busy(s) {
+        return
+    }
+    if !flush(mut s) || !hear(mut s) || !answer(mut s) || !flush(mut s) {
+        s.wire = None
+    }
+}
+
+fn soon(clock: Clock, ms: u64) -> Until {
+    At(clock, host.mono_ns(clock) + ms * 1000000)
+}
+
+fn flush(mut s: Speaker) -> bool waits {
+    let mut sent = 0u64
+    let fine = match s.wire {
+        Some(mut w) => {
+            let mut fine = true
+            while fine && sent < list.len(s.out) {
+                match host.send_pair(
+                    mut w.write,
+                    list.slice(s.out, sent, list.len(s.out)),
+                    b"",
+                    soon(s.clock, 1),
+                ) {
+                    Ok(n) => {
+                        sent += n
+                    },
+                    Error(TimedOut) => {
+                        break
+                    },
+                    Error(_) => {
+                        fine = false
+                    },
+                }
+            }
+            fine
+        },
+        None => false,
+    }
+    drop_first(mut s.out, sent)
+    fine
+}
+
+fn hear(mut s: Speaker) -> bool waits {
+    list.reserve(mut s.heard, ROOM)
+    match s.wire {
+        Some(mut w) => match host.recv_bounded(mut w.read, mut s.heard, ROOM, soon(s.clock, 1)) {
+            Ok(n) => n > 0,
+            Error(TimedOut) => true,
+            Error(_) => false,
+        },
+        None => false,
+    }
+}
+
+// Does what each whole message asks. False when the server wants no more of us.
+fn answer(mut s: Speaker) -> bool {
+    let mut at = 0u64
+    let mut fine = true
+    while fine && list.len(s.heard) - at >= HEAD {
+        let long = word_at(s.heard, at)
+        if long > LONGEST {
+            fine = false
+            break
+        }
+        let from = at + HEAD
+        let to = from + int.widen(long)
+        if to > list.len(s.heard) {
+            break
+        }
+        // A command and its tag, then for a new stream its channel.
+        if word_at(s.heard, at + 4) == CONTROL && long >= 10 {
+            let what = word_at(s.heard, from + 1)
+            let tag = word_at(s.heard, from + 6)
+            if what == REPLY {
+                let channel = if long >= 15 {
+                    word_at(s.heard, from + 11)
+                } else {
+                    CONTROL
+                }
+                replied(mut s, tag, channel)
+            } else if what == ERROR {
+                fine = tag > 2
+                let _ = clip_of(mut s, tag)
+                let _ = line_of(mut s, tag)
+            }
+        }
+        at = to
+    }
+    drop_first(mut s.heard, at)
+    fine
+}
+
+fn replied(mut s: Speaker, tag: u32, channel: u32) {
+    if let Some(take clip) = clip_of(mut s, tag) {
+        send(mut s, channel, clip.samples)
+        let mut m = command(mut s, DRAIN)
+        number(mut m, channel)
+        list.push(mut s.lines, Line(tag: s.tag, channel: channel))
+        send(mut s, CONTROL, m)
+    } else if let Some(line) = line_of(mut s, tag) {
+        let mut m = command(mut s, DELETE_STREAM)
+        number(mut m, line.channel)
+        send(mut s, CONTROL, m)
+    }
+}
+
+fn clip_of(mut s: Speaker, tag: u32) -> Option[Clip] {
+    for i in 0 .. list.len(s.clips) {
+        if s.clips[i].tag == tag {
+            return Some(list.remove(mut s.clips, i))
+        }
+    }
+    None
+}
+
+fn line_of(mut s: Speaker, tag: u32) -> Option[Line] {
+    for i in 0 .. list.len(s.lines) {
+        if s.lines[i].tag == tag {
+            return Some(list.remove(mut s.lines, i))
+        }
+    }
+    None
+}
+
+// ---- the messages ---------------------------------------------------------------
+
+fn command(mut s: Speaker, what: u32) -> Bytes {
+    s.tag += 1
+    let mut m: Bytes = list.new()
+    number(mut m, what)
+    number(mut m, s.tag)
+    m
+}
+
+fn send(mut s: Speaker, channel: u32, body: Bytes) {
+    let long: u32 = int.truncate(list.len(body))
+    list.put_word_be(mut s.out, long)
+    list.put_word_be(mut s.out, channel)
+    list.put_word_be(mut s.out, 0u32)
+    list.put_word_be(mut s.out, 0u32)
+    list.put_word_be(mut s.out, 0u32)
+    list.append(mut s.out, body)
+}
+
+fn number(mut m: Bytes, n: u32) {
+    list.push(mut m, b'L')
+    list.put_word_be(mut m, n)
+}
+
+fn text(mut m: Bytes, t: String) {
+    list.push(mut m, b't')
+    list.append(mut m, string.as_bytes(t))
+    list.push(mut m, 0)
+}
+
+fn word_at(m: Bytes, at: u64) -> u32 noalloc {
+    list.word_be(m, at)
+}
+
+fn drop_first(mut m: Bytes, n: u64) {
+    if n > 0 {
+        m = clone(list.slice(m, n, list.len(m)))
+    }
+}

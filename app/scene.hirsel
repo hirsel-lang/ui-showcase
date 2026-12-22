@@ -160,7 +160,7 @@ fn ground(
 }
 
 fn sway(st: play.State, phase: f32) -> u32 noalloc {
-    let blow = st.wind / play.WIND_MAX
+    let blow = st.look.wind / play.WIND_MAX
     let gust = if st.still {
         0.0f32
     } else {
@@ -237,11 +237,15 @@ fn sky(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: pal
             ),
         ),
     )
+}
+
+fn clouds(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: palette.Palette) {
+    let w = st.field.w
     for i in 0u64 .. 5 {
         let size = 120.0f32 + 130.0f32 * num.pick(i, 151)
         let span = w + size * 2.0f32
         let raw = num.pick(i, 150) * span
-            + st.sim_t * (3.0f32 + st.wind * 5.0f32) * (0.6f32 + 0.5f32 * num.pick(i, 152))
+            + st.sim_t * (3.0f32 + st.look.wind * 5.0f32) * (0.6f32 + 0.5f32 * num.pick(i, 152))
         let cx = raw - span * float.floor(raw / span) - size
         let cy = 40.0f32 + st.field.top * 0.44f32 * num.pick(i, 153)
         list.push(
@@ -432,10 +436,11 @@ fn clock(hour: f32) -> String {
 }
 
 fn row_value(st: play.State, kind: u64) -> String {
+    let k = play.look_for(st, kind)
     if kind == flock.TIME {
-        clock(st.hour)
+        clock(k.hour)
     } else if kind == flock.WIND {
-        let force = num.whole(st.wind)
+        let force = num.whole(k.wind)
         if force == 0 {
             "none"
         } else {
@@ -444,7 +449,7 @@ fn row_value(st: play.State, kind: u64) -> String {
             s
         }
     } else if kind == flock.GRAVITY {
-        if st.gravity {
+        if k.gravity {
             "on"
         } else {
             "off"
@@ -484,6 +489,9 @@ pub fn line_text(st: play.State) -> String {
             s
         },
         Saved => "Preferences saved. Probably.",
+        Opened => "There is grass over there, too.",
+        Strayed => "Out of the window. Fetch.",
+        NoField => "This browser keeps its windows shut. Let it open pop-ups, and ask again.",
     }
 }
 
@@ -699,13 +707,14 @@ fn control(
     th: ui_widgets.theme.Theme,
     kind: u64,
 ) -> ui_core.vnode.Element[play.Msg] {
+    let k = play.look_for(st, kind)
     if kind == flock.TIME {
         ui_widgets.controls.slider(
             th,
             play.KEY_HOUR,
             "",
             "Time",
-            st.hour,
+            k.hour,
             0.0f32,
             24.0f32,
             190.0f32,
@@ -718,7 +727,7 @@ fn control(
             play.KEY_WIND,
             "",
             "Wind",
-            st.wind,
+            k.wind,
             0.0f32,
             play.WIND_MAX,
             190.0f32,
@@ -726,7 +735,7 @@ fn control(
             WindBy(true),
         )
     } else if kind == flock.GRAVITY {
-        ui_widgets.controls.toggle_switch(th, play.KEY_GRAVITY, "Gravity", st.gravity, Gravity)
+        ui_widgets.controls.toggle_switch(th, play.KEY_GRAVITY, "Gravity", k.gravity, Gravity)
     } else if kind == flock.LEGS {
         ui_core.vnode.row(
             [Gap(6.0), AlignItems(AlignCenter)],
@@ -743,7 +752,7 @@ fn control(
                     [W(20.0), AlignItems(AlignCenter), JustifyContent(JustifyCenter)],
                     [
                         ui_core.vnode.text_v(
-                            number(st.legs),
+                            number(k.legs),
                             [FontSize(15.0), FontId(st.fonts.semi), TextColor(pal.ink)],
                         ),
                     ],
@@ -754,7 +763,7 @@ fn control(
     } else if kind == flock.DYE {
         let mut dots: List[ui_core.vnode.Element[play.Msg]] = list.new()
         for d in 0 .. palette.DYES {
-            let on = st.dye == d
+            let on = k.dye == d
             let c = palette.dye(d, pal.night)
             list.push(
                 mut dots,
@@ -945,7 +954,7 @@ fn wool(
     much: f32,
 ) {
     let c = st.field.critters[kind]
-    let amount = play.wool_of(st)
+    let amount = play.look_for(st, kind).wool
     if amount == 0 || num.lt(much, 0.05f32) {
         return
     }
@@ -1021,7 +1030,7 @@ fn legs(
     long: f32,
 ) {
     let c = st.field.critters[kind]
-    let n = st.legs
+    let n = play.look_for(st, kind).legs
     if n == 0 || num.lt(long, 2.0f32) {
         return
     }
@@ -1052,13 +1061,11 @@ fn legs(
     }
 }
 
-fn critter(
-    st: play.State,
-    pal: palette.Palette,
-    th: ui_widgets.theme.Theme,
-    kind: u64,
-) -> ui_core.vnode.Element[play.Msg] {
+fn critter(st: play.State, kind: u64) -> ui_core.vnode.Element[play.Msg] {
     let c = st.field.critters[kind]
+    let k = play.look_for(st, kind)
+    let pal = palette.at(k.hour, k.dye)
+    let th = palette.theme(pal, st.fonts.regular)
     let home = c.mode == Home
     let up = if home {
         if st.phase == Breaking {
@@ -1076,7 +1083,7 @@ fn critter(
     } else {
         1.0f32
     }
-    let long = if st.legs == 0 {
+    let long = if k.legs == 0 {
         0.0f32
     } else {
         LEG_LONG * up
@@ -1133,6 +1140,8 @@ fn critter(
         list.push(mut ops, SemRole(RoleGroup))
     } else {
         list.push(mut ops, Draggable)
+        // The fleece is a handle too.
+        list.push(mut ops, HitSlop(x: 13.0f32, y: 11.0f32))
         list.push(
             mut ops,
             Cursor(
@@ -1291,18 +1300,23 @@ fn puffs(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: p
 
 // ---- words on the hill --------------------------------------------------------
 
-fn took(st: play.State) -> String {
-    let secs = num.whole(st.took)
-    let mut s = "Eight controls in "
+fn took(long: f32) -> String {
+    let secs = num.whole(long)
     if secs >= 60 {
-        string.push(mut s, number(secs / 60))
-        string.push(mut s, " min ")
+        "\(secs / 60) min \(secs % 60) s"
+    } else {
+        "\(secs) s"
     }
-    string.push(mut s, number(secs % 60))
-    string.push(mut s, " s, by ")
-    string.push(mut s, shepherd(st))
-    string.push(mut s, ".")
-    s
+}
+
+// The dog is about a metre long.
+fn ran(far: f32) -> String {
+    let m = num.whole(far / 62.0f32)
+    if m >= 1000 {
+        "\(m / 1000).\(m % 1000 / 100) km"
+    } else {
+        "\(m) m"
+    }
 }
 
 fn shepherd(st: play.State) -> String {
@@ -1313,7 +1327,138 @@ fn shepherd(st: play.State) -> String {
     }
 }
 
+fn board(
+    st: play.State,
+    pal: palette.Palette,
+    key: u64,
+    take text: String,
+    main: bool,
+    msg: play.Msg,
+) -> ui_core.vnode.Element[play.Msg] {
+    let (paper, ink) = if main {
+        (pal.dye, pal.card)
+    } else {
+        (pal.card, pal.ink)
+    }
+    ui_core.vnode.button(
+        key,
+        take text,
+        [
+            H(34.0),
+            PadXY(x: 15.0, y: 0.0),
+            Radius(3.0),
+            Bg(paper),
+            Border(
+                width: 1.0,
+                color: if main {
+                    pal.dye
+                } else {
+                    pal.ink
+                },
+            ),
+            TextColor(ink),
+            FontSize(14.0),
+            FontId(st.fonts.semi),
+            NoWrap,
+            AlignItems(AlignCenter),
+            JustifyContent(JustifyCenter),
+        ],
+        [Bg(palette.mix(paper, ink, 0.12f32))],
+        msg,
+    )
+}
+
+fn sign(
+    st: play.State,
+    pal: palette.Palette,
+    th: ui_widgets.theme.Theme,
+) -> ui_core.vnode.Element[play.Msg] {
+    let open = match st.field.next {
+        Some(_) => true,
+        None => false,
+    }
+    let (wide, high) = (122.0f32, 30.0f32)
+    let x = st.field.w - wide - 26.0f32
+    let y = st.field.top + 18.0f32
+    holding(
+        x,
+        y - 62.0f32,
+        ui_core.vnode.box_v(
+            [W(wide), H(62.0), NoPointerSelf],
+            [
+                at(wide * 0.5f32 - 2.0f32, 6.0f32, [W(4.0), H(56.0), Radius(1.0), Bg(pal.ink)]),
+                holding(
+                    0.0f32,
+                    0.0f32,
+                    ui_core.vnode.button(
+                        play.KEY_SIGN,
+                        if open {
+                            "Shut next field"
+                        } else {
+                            "Next field  →"
+                        },
+                        [
+                            W(wide),
+                            H(high),
+                            Radius(2.0),
+                            Bg(pal.card),
+                            Border(width: 1.4, color: pal.ink),
+                            TextColor(pal.ink),
+                            FontSize(13.0),
+                            FontId(st.fonts.semi),
+                            NoWrap,
+                            AlignItems(AlignCenter),
+                            JustifyContent(JustifyCenter),
+                        ],
+                        [Bg(th.surface_raised)],
+                        Sign,
+                    ),
+                ),
+            ],
+        ),
+    )
+}
+
+// Words on a slip of paper, to be read over the ridges.
+fn slip(
+    st: play.State,
+    pal: palette.Palette,
+    x: f32,
+    y: f32,
+    take text: String,
+    size: f32,
+    a: f32,
+) -> ui_core.vnode.Element[play.Msg] {
+    centred(
+        x,
+        y,
+        take text,
+        [
+            FontSize(size),
+            FontId(st.fonts.semi),
+            TextColor(tint(pal.ink, a)),
+            Bg(tint(pal.card, a)),
+            Border(width: 1.0, color: tint(pal.ink, 0.5f32 * a)),
+            Radius(3.0),
+            PadXY(x: 12.0, y: 6.0),
+            NoWrap,
+        ],
+    )
+}
+
 fn banner(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: palette.Palette) {
+    if st.next {
+        list.push(
+            mut kids,
+            words(
+                24.0f32,
+                18.0f32,
+                "The next field",
+                [FontSize(15.0), FontId(st.fonts.semi), TextColor(pal.body), NoWrap],
+            ),
+        )
+        return
+    }
     let l = flock.left_edge(st.field)
     let mid = (l + st.field.w) * 0.5f32
     let below = st.field.pen.below
@@ -1346,22 +1491,51 @@ fn banner(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
         )
         list.push(
             mut kids,
-            centred(
+            slip(
+                st,
+                pal,
                 mid,
-                y + big * 0.82f32,
-                took(st),
-                [
-                    FontSize(16.0),
-                    FontId(st.fonts.semi),
-                    TextColor(tint(pal.ink, a)),
-                    Bg(tint(pal.card, a)),
-                    Border(width: 1.0, color: tint(pal.ink, 0.5f32 * a)),
-                    Radius(3.0),
-                    PadXY(x: 12.0, y: 6.0),
-                    NoWrap,
-                ],
+                y + big * 0.82f32, "Eight controls in \(took(st.took)), by \(shepherd(st)).",
+                16.0f32,
+                a,
             ),
         )
+        if st.phase == Done {
+            list.push(
+                mut kids,
+                ui_core.vnode.overlay(
+                    0,
+                    ui_core.vnode.spec_inline(
+                        AnchorTopLeft,
+                        AnchorCenter,
+                        mid,
+                        y + big * 0.82f32 + 50.0f32,
+                    ),
+                    [Opacity(a)],
+                    ui_core.vnode.row(
+                        [Gap(10.0)],
+                        [
+                            board(st, pal, play.KEY_SEND, "Send the picture", true, Send),
+                            board(st, pal, play.KEY_AGAIN, "Again", false, Again),
+                        ],
+                    ),
+                ),
+            )
+            if string.byte_len(st.sent) > 0 {
+                list.push(
+                    mut kids,
+                    slip(
+                        st,
+                        pal,
+                        mid,
+                        y + big * 0.82f32 + 96.0f32,
+                        string.from(st.sent),
+                        13.0f32,
+                        1.0f32,
+                    ),
+                )
+            }
+        }
     } else if st.phase == Breaking || (st.phase == Roaming && num.lt(st.t, 2.6f32)) {
         let shown = if st.phase == Breaking {
             num.smooth(0.9f32, 1.3f32, st.t)
@@ -1476,37 +1650,47 @@ fn nerves(mut kids: List[ui_core.vnode.Element[play.Msg]], st: play.State, pal: 
 // ---- all of it ----------------------------------------------------------------
 
 pub fn backdrop(st: play.State) -> ui_core.geom.Color noalloc {
-    palette.at(st.hour, st.dye).sky_top
+    palette.at(st.look.hour, st.look.dye).sky_top
+}
+
+fn hill(
+    mut kids: List[ui_core.vnode.Element[play.Msg]],
+    st: play.State,
+    pal: palette.Palette,
+    mut held: ui_core.reuse.Regions,
+) {
+    let f = fit(st)
+    list.push(mut kids, ground(st, pal, f, mut held, true))
+    list.push(mut kids, ground(st, pal, f, mut held, false))
+    props(mut kids, st, st.land.trees, f, pal.pine)
+    props(mut kids, st, st.land.grass, f, tint(pal.contour, 0.9f32))
+    for r in st.land.rams {
+        let size = r.size * f.s * 1.25f32
+        let turn = if r.left {
+            2u32
+        } else {
+            0u32
+        }
+        let x = f.x + r.x * f.s
+        let y = f.y + r.y * f.s
+        list.push(mut kids, draw(art.RAM + turn, x, y, size, pal.ink))
+        if r.lead {
+            list.push(mut kids, draw(art.RAM_SADDLE + turn, x, y, size, pal.dye))
+        }
+    }
 }
 
 pub fn picture(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode.Element[play.Msg] {
     let w = st.field.w
     let h = st.field.h
-    let pal = palette.at(st.hour, st.dye)
+    let pal = palette.at(st.look.hour, st.look.dye)
     let th = palette.theme(pal, st.fonts.regular)
-    let f = fit(st)
     let mut kids: List[ui_core.vnode.Element[play.Msg]] = list.new()
     let plain = !num.gt(st.open, 0.001f32)
     if !plain {
         sky(mut kids, st, pal)
-        list.push(mut kids, ground(st, pal, f, mut held, true))
-        list.push(mut kids, ground(st, pal, f, mut held, false))
-        props(mut kids, st, st.land.trees, f, pal.pine)
-        props(mut kids, st, st.land.grass, f, tint(pal.contour, 0.9f32))
-        for r in st.land.rams {
-            let size = r.size * f.s * 1.25f32
-            let turn = if r.left {
-                2u32
-            } else {
-                0u32
-            }
-            let x = f.x + r.x * f.s
-            let y = f.y + r.y * f.s
-            list.push(mut kids, draw(art.RAM + turn, x, y, size, pal.ink))
-            if r.lead {
-                list.push(mut kids, draw(art.RAM_SADDLE + turn, x, y, size, pal.dye))
-            }
-        }
+        clouds(mut kids, st, pal)
+        hill(mut kids, st, pal, mut held)
         more_rams(mut kids, st, pal)
         // Everything out here is ground to press on.
         list.push(
@@ -1523,18 +1707,30 @@ pub fn picture(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode
             ),
         )
         banner(mut kids, st, pal)
-        fence_back(mut kids, st, pal)
+        if !st.next {
+            fence_back(mut kids, st, pal)
+        }
     }
-    list.push(mut kids, window(st, pal, th))
+    if !st.next {
+        list.push(mut kids, window(st, pal, th))
+    }
     if !plain {
-        fence_front(mut kids, st, pal)
+        if !st.next {
+            fence_front(mut kids, st, pal)
+            if st.can.next && !st.field.pen.below && num.gt(st.open, 0.99f32) {
+                list.push(mut kids, sign(st, pal, th))
+            }
+        }
         puffs(mut kids, st, pal)
     }
     if num.gt(st.field.top + 60.0f32, st.field.dog.y) {
         dog(mut kids, st, pal)
     }
     for k in 0 .. flock.COUNT {
-        list.push(mut kids, critter(st, pal, th, k))
+        // The window next door has no row for one that is home.
+        if !st.next || st.field.critters[k].mode != Home {
+            list.push(mut kids, critter(st, k))
+        }
     }
     if !num.gt(st.field.top + 60.0f32, st.field.dog.y) {
         dog(mut kids, st, pal)
@@ -1542,7 +1738,12 @@ pub fn picture(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode
     if st.dials.nerves && num.gt(st.open, 0.99f32) {
         nerves(mut kids, st, pal)
     }
-    list.push(mut kids, panel.corner(st, pal, th))
+    if !st.next {
+        list.push(mut kids, panel.corner(st, pal, th))
+        if st.can.sound && !(st.field.pen.below && st.phase == Office) {
+            list.push(mut kids, panel.sound(st, pal))
+        }
+    }
     ui_core.vnode.box_v(
         [
             W(w),
@@ -1557,6 +1758,96 @@ pub fn picture(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode
                 },
             ),
         ],
+        take kids,
+    )
+}
+
+// ---- to send ------------------------------------------------------------------
+
+pub fn boast(of: play.Sending) -> String {
+    "I herded eight loose controls home in \(took(of.took)). The dog ran \(ran(of.ran))."
+}
+
+// The hill as they left it, with everyone in front of it.
+pub fn card(st: play.State, mut held: ui_core.reuse.Regions) -> ui_core.vnode.Element[play.Msg] {
+    let w = st.field.w
+    let h = st.field.h
+    let pal = palette.at(st.look.hour, st.look.dye)
+    let mut kids: List[ui_core.vnode.Element[play.Msg]] = list.new()
+    // No clouds: they would strike the words out.
+    sky(mut kids, st, pal)
+    hill(mut kids, st, pal, mut held)
+    let mut title = shepherd(st)
+    string.push(mut title, "’s hill")
+    if string.byte_len(st.shepherd) == 0 {
+        title = "That’ll do."
+    }
+    list.push(
+        mut kids,
+        words(
+            40.0f32,
+            30.0f32,
+            take title,
+            [
+                FontSize(66.0),
+                FontId(st.fonts.black),
+                TextColor(pal.ink),
+                NoWrap,
+                MaxW(w - 80.0f32),
+                Ellipsis,
+            ],
+        ),
+    )
+    list.push(
+        mut kids,
+        words(
+            44.0f32,
+            116.0f32, "Eight loose controls home in \(took(st.took)). The dog ran \(ran(st.field.dog.ran)).",
+            [FontSize(20.0), FontId(st.fonts.semi), TextColor(pal.ink), NoWrap],
+        ),
+    )
+    let mut order: List[u64] = list.new()
+    for k in 0 .. flock.COUNT {
+        let mut at = list.len(order)
+        while at > 0 && num.gt(st.field.critters[order[at - 1]].y, st.field.critters[k].y) {
+            at -= 1
+        }
+        list.insert(mut order, at, k)
+    }
+    for k in order {
+        list.push(mut kids, critter(st, k))
+    }
+    dog(mut kids, st, pal)
+    list.push(
+        mut kids,
+        ui_core.vnode.overlay(
+            0,
+            ui_core.vnode.spec_inline(AnchorTopLeft, AnchorBottomLeft, 0.0f32, h),
+            [],
+            ui_core.vnode.row(
+                [
+                    W(w),
+                    H(40.0),
+                    Bg(pal.ink),
+                    PadXY(x: 40.0, y: 0.0),
+                    AlignItems(AlignCenter),
+                    JustifyContent(JustifyBetween),
+                ],
+                [
+                    ui_core.vnode.text_v(
+                        "Good Fences",
+                        [FontSize(16.0), FontId(st.fonts.black), TextColor(pal.card), NoWrap],
+                    ),
+                    ui_core.vnode.text_v(
+                        string.from(st.link),
+                        [FontSize(15.0), FontId(st.fonts.semi), TextColor(pal.card), NoWrap],
+                    ),
+                ],
+            ),
+        ),
+    )
+    ui_core.vnode.box_v(
+        [W(w), H(h), Clip, BgGradient(top: pal.sky_top, bottom: pal.sky_low)],
         take kids,
     )
 }

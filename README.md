@@ -4,6 +4,8 @@
 
 ![Controls loose on an engraved hill, half of them back in the window](docs/hill.png)
 
+![Two windows, day in one and night in the other, with controls in both](docs/next.png)
+
 One [Hirsel](https://hirsel.ai) app, drawn by [Hirsel UI](https://github.com/hirsel-lang/ui) in a native macOS window, a native Linux window and a browser tab.
 
 ## Play
@@ -11,7 +13,10 @@ One [Hirsel](https://hirsel.ai) app, drawn by [Hirsel UI](https://github.com/hir
 - Untick the box. Move the pointer behind a control and push it to the red gate. Or pick one up by its wool and carry it.
 - They still work out there. Change **Wind**, **Gravity**, **Legs**, **Dye** or **Wool** and look at the hill. Drag the sun, or **Time** once it's home.
 - Click the ground to bark. The arrow keys and Space also work the dog.
+- **Next field →** on the signpost opens a second window, where it is another day. They cross into it, and take what they say along: the Time slider brings its hour. Fetch them back, or shut that window on them.
+- Turn your sound up. Every control bleats its own note, the sliders sing their value, and all eight home make a chord.
 - OK jumps the gate. Bring it back and press it.
+- **Send the picture** makes one of your hill, with your time and how far the dog ran.
 - **Stats**, top right, shows the frame rate and the work behind each frame. It can add 1,000 rams, and show who is scared of the dog and how much.
 
 ## Run it
@@ -21,7 +26,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `24ab142fbc` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a `hirsel` compiler built from Hirsel's `main`. `e09c93aa9efb` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
@@ -29,16 +34,18 @@ You need a `hirsel` compiler built from Hirsel's `main`. `24ab142fbc` is known t
 hirsel build hosts/linux --release -o dist/good-fences && ./dist/good-fences
 ```
 
+It plays through PulseAudio, or PipeWire standing in for it, at `/run/user/1000/pulse/native`. If `id -u` says something other than 1000, change that number in `hosts/linux/pulse.hirsel` and `hosts/linux/hirsel.hdata`; until then the app runs in silence. The picture goes to `pictures/good-fences.png`.
+
 **Web** (WebGPU, or WebGL2 without it)
 
 ```sh
 hirsel sdk ts hosts/web --target wasm32-unknown-unknown -o dist/web/sdk
 hirsel assets export hosts/web --from ui_host_web --output dist/web/ui
-cp -r hosts/web/index.html hosts/web/icon.* assets/fonts dist/web/
+cp -r hosts/web/index.html hosts/web/page.js hosts/web/icon.* assets/fonts dist/web/
 python3 -m http.server -d dist/web 8080
 ```
 
-Open http://localhost:8080. If the compiler "cannot verify existing SDK file", delete `dist/web/sdk` first.
+Open http://localhost:8080. A phone gets one window; everything else is the same. If the compiler "cannot verify existing SDK file", delete `dist/web/sdk` first.
 
 **macOS** (Apple Silicon, Metal)
 
@@ -52,16 +59,16 @@ This passes `hirsel check` but does not build yet: no released compiler can put 
 
 | Command | What it does |
 | --- | --- |
-| `hirsel test check --all --grant Fs` | Plays whole rounds at desk and phone size through the real UI root: lets everything out, herds all eight home, drags the time to midnight, looks at the pixels of the sky and presses OK. Passes on Linux and on an Apple Silicon Mac, where it needs no window. |
-| `hirsel build check --release -o dist/fence-check && mkdir -p out && dist/fence-check` | Writes pictures of a round to `out/`. Add `tall` for a phone. |
-| `CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 out/web` | Plays the opening in a real browser with a real pointer. Set `SIZE=390x844` for a phone. |
+| `hirsel test check --all --grant Fs` | Plays whole rounds at desk and phone size through the real UI root: lets everything out, herds all eight home, drags the time to midnight, looks at the pixels of the sky and presses OK. Another carries a control into the next field and shuts the window on it. Passes on Linux. The whole rounds also pass on an Apple Silicon Mac; none of this needs a window. |
+| `hirsel build check --release -o dist/fence-check && mkdir -p out && dist/fence-check` | Writes pictures of a round to `out/`. Add `tall` for a phone, `next` for the two windows, or `sounds` for every sound as a WAV file. |
+| `CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 out/web` | Plays a whole round in a real browser with a real pointer: into a second window and back, all eight home, the picture made. `PART=next` or `PART=round` plays half of it, and `SIZE=390x844` is a phone. |
 
 ## Inside
 
 | Path | |
 | --- | --- |
 | `app/` | All of the app: the flock, the hill, the drawings, the window and the Stats panel. It has no access to anything outside itself. |
-| `hosts/` | The three small programs that put it in a window or on a page. |
+| `hosts/` | The three small programs that put it in windows or on a page, play its sounds and keep its pictures. |
 
 Hirsel UI comes from GitHub as ordinary packages, all from one commit, `3e0d076ea112861287b6b2608c41c16ec29fc2f3`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
 
