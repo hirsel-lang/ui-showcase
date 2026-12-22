@@ -57,7 +57,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `dbd780be0541` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a `hirsel` compiler built from Hirsel's `main`. `1178e170b53a` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
@@ -84,7 +84,7 @@ Open http://localhost:8080. A phone gets one window; everything else is the same
 hirsel build hosts/macos --release -o dist/good-fences && ./dist/good-fences
 ```
 
-`6f05002f661c` is known to work here, on macOS 27.3 in a virtual machine. The window opens and stays up, and Metal draws the same pictures as the reference renderer. Nobody has tried the pointer, the keyboard or the sounds on a Mac yet. If `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor . --output store` on Linux, copy `store` over and add `--frozen --package-store store`. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
+`6f05002f661c` is known to work here, on macOS 27.3 in a virtual machine. The window opens and stays up, and Metal draws the same pictures as the reference renderer. Nobody has tried the pointer, the keyboard or the sounds on a Mac yet. If `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor . --output store` on Linux, copy `store` over and add `--frozen --package-store store`. The [state of each target](https://github.com/hirsel-lang/ui/blob/main/README.md#commands) is in Hirsel UI's README.
 
 ## Check it
 
@@ -101,6 +101,6 @@ hirsel build hosts/macos --release -o dist/good-fences && ./dist/good-fences
 | `app/` | All of the app: the gallery, the flock, the hill, the drawings, the window, the Terms, the Inbox and the Stats panel. It has no access to anything outside itself. |
 | `hosts/` | The three small programs that put it in windows or on a page, play its sounds and keep its pictures. |
 
-Hirsel UI comes from GitHub as ordinary packages, all from one commit, `d699909f3d69123cbaa1db8b4c1109732564395a`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
+Hirsel UI comes from GitHub as ordinary packages, all from one commit, `31e0a3c7fbf11184f62be990aa698675dc03229e`, on its `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
 
 The look and some of the drawings come from Hirsel's own site and brand (MIT, © 2026 Samuel Galanakis). The typeface is [Geist](assets/fonts/OFL.txt), under the SIL Open Font License.

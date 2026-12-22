@@ -14,7 +14,7 @@ pkg_v1.Package(
                 root: "sha256:6112cfbf75c07215af02405c824d83e2cfadd79b76f7ce0f26501360a8fa08b3",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/ui",
-                    rev: "d699909f3d69123cbaa1db8b4c1109732564395a",
+                    rev: "31e0a3c7fbf11184f62be990aa698675dc03229e",
                     dir: Some("ui_host_darwin"),
                 ),
                 authority: [Foreign],
@@ -28,7 +28,7 @@ pkg_v1.Package(
                 root: "sha256:0498f5010e1160df263ee32d3755b33f4099a7248debd780699df7836f46bad9",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/ui",
-                    rev: "d699909f3d69123cbaa1db8b4c1109732564395a",
+                    rev: "31e0a3c7fbf11184f62be990aa698675dc03229e",
                     dir: Some("ui_apple_darwin"),
                 ),
                 authority: [Foreign],
