@@ -2,8 +2,8 @@
 
 pub type Phase: key + codec = Office | Breaking | Roaming | Done | Closing
 
-// The pages of the window. Each goes wrong in its own way.
-pub type Tab: key + codec = General | Terms | Inbox
+// The gallery, and the showcases it leads to. Each goes wrong in its own way.
+pub type Page: key + codec = Gallery | Preferences | Terms | Inbox
 
 pub type Msg: codec =
     Keep
@@ -23,7 +23,7 @@ pub type Msg: codec =
     | Sound
     | Send
     | Again
-    | Show(Tab)
+    | Visit(Page)
     | Terms(terms.Msg)
     | Inbox(inbox.Msg)
 
@@ -123,7 +123,14 @@ pub type Sending {
 }
 
 pub type State {
-    tab: Tab,
+    page: Page,
+    // The page of the frame before, and what the keyboard's focus goes to in the next.
+    was: Page,
+    refocus: u64,
+    passage: Option[hall.Passage],
+    hall: hall.Hall,
+    // This is a picture on the gallery's wall.
+    hung: bool,
     terms: terms.Terms,
     inbox: inbox.Inbox,
     phase: Phase,
@@ -215,7 +222,7 @@ pub const KEY_SEND: u64 = 90014
 
 pub const KEY_AGAIN: u64 = 90015
 
-pub const KEY_GENERAL: u64 = 90020
+pub const KEY_PREFERENCES: u64 = 90020
 
 pub const KEY_TERMS: u64 = 90021
 
@@ -228,7 +235,7 @@ pub const KEY_TWO: u64 = 90024
 
 pub const KEY_INBOX: u64 = 90025
 
-pub const KEY_TABS: u64 = 90026
+pub const KEY_BACK: u64 = 90026
 
 pub const KEY_ALL: u64 = 90030
 
@@ -268,8 +275,13 @@ pub fn state_new(w: f32, h: f32, take hill: land.Land, fonts: Fonts) -> State {
         list.push(mut peek, 0.0f32)
     }
     State(
-        tab: General,
-        terms: terms.terms_new(),
+        page: Gallery,
+        was: Gallery,
+        refocus: 0,
+        passage: None,
+        hall: hall.hall_new(),
+        hung: false,
+        terms: terms.terms_new(terms.COPY, terms.FOOT),
         inbox: inbox.inbox_new(),
         phase: Office,
         t: 0.0f32,
@@ -329,7 +341,7 @@ fn enter(mut st: State, phase: Phase) noalloc {
     st.t = 0.0f32
 }
 
-fn weather(k: Look) -> flock.Weather noalloc {
+pub fn weather(k: Look) -> flock.Weather noalloc {
     flock.Weather(wind: k.wind, gravity: k.gravity, legs: k.legs, night: palette.night_of(k.hour))
 }
 
@@ -545,10 +557,8 @@ pub fn update(mut st: State, msg: Msg) {
                 list.push(mut st.asks, ShutNext)
             }
         },
-        Show(tab) => {
-            if st.phase == Office {
-                st.tab = tab
-            }
+        Visit(page) => {
+            hall.visit(mut st, page)
         },
         Terms(Copy) => {
             let sheet = clone(st.terms)
@@ -619,11 +629,27 @@ pub fn on_signal(
     mut st: State,
     take sig: ui_core.root.RenderRootSignal[Msg],
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
-    if st.tab == Terms {
-        return on_terms(mut st, take sig)
+    let sig: ui_core.root.RenderRootSignal[Msg] = match take sig {
+        SigEscape => {
+            if st.page != Gallery && !st.next {
+                hall.visit(mut st, Gallery)
+                return None
+            }
+            SigEscape
+        },
+        take other => take other,
     }
-    if st.tab == Inbox {
-        return on_inbox(mut st, take sig)
+    match st.page {
+        Gallery => {
+            return on_hall(mut st, take sig)
+        },
+        Terms => {
+            return on_terms(mut st, take sig)
+        },
+        Inbox => {
+            return on_inbox(mut st, take sig)
+        },
+        Preferences => {},
     }
     let hand: Hand = match take sig {
         SigAction(m) => Did(m),
@@ -662,6 +688,19 @@ pub fn on_signal(
         act(mut st, take hand, false)
     }
     None
+}
+
+fn on_hall(
+    mut st: State,
+    take sig: ui_core.root.RenderRootSignal[Msg],
+) -> Option[ui_core.root.RenderRootSignal[Msg]] {
+    match take sig {
+        SigAction(m) => {
+            update(mut st, m)
+            None
+        },
+        take other => Some(take other),
+    }
 }
 
 fn on_terms(
@@ -929,6 +968,8 @@ pub fn show(st: State, mut next: State) {
 // Makes this the window next door.
 pub fn become_next(mut st: State) {
     st.next = true
+    st.page = Preferences
+    st.was = Preferences
     st.phase = Roaming
     st.open = 1.0f32
     flock.resize_bare(mut st.field, st.field.w, st.field.h)
@@ -1010,7 +1051,7 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         } else {
             flock.point_dog(mut st.field, mouse.x, mouse.y)
         }
-        if st.tab == Inbox {
+        if st.page == Inbox {
             inbox.point(mut st.inbox, mouse.x, mouse.y, false)
         }
     }
@@ -1018,13 +1059,17 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
     if st.next {
         return true
     }
+    let passing = hall.pass(mut st, mut rr, gone)
     st.left_over += gone
-    if st.tab == Terms {
-        return in_terms(mut st, mut rr)
+    if st.page == Terms {
+        return in_terms(mut st, mut rr) || passing
     }
     terms.leave(mut st.terms, mut rr)
-    if st.tab == Inbox {
-        return in_inbox(mut st, mut rr)
+    if st.page == Gallery {
+        return hall.advance(mut st, mut rr) || passing
+    }
+    if st.page == Inbox {
+        return in_inbox(mut st, mut rr) || passing
     }
     let mut any = false
     while !num.lt(st.left_over, flock.STEP) {
@@ -1035,7 +1080,7 @@ pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         st.left_over = 0.0f32
         any = wants_peek(st, rr.mouse_inside)
     }
-    any || sliding || st.phase != Office || st.dials.open
+    any || sliding || passing || st.phase != Office || st.dials.open
 }
 
 fn in_terms(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
@@ -1076,7 +1121,6 @@ fn in_inbox(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
     }
     st.inbox.still = rr.reduce_motion
     st.inbox.inside = rr.mouse_inside
-    let was = st.inbox.pile.stored
     let any = inbox.advance(
         mut st.inbox,
         mut rr.images,
@@ -1086,10 +1130,6 @@ fn in_inbox(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
         ticks,
         step,
     )
-    // New pixels in an old picture do not look like a change to the root.
-    if st.inbox.pile.stored != was {
-        rr.needs_redraw = true
-    }
     let heard_now = replace(mut st.inbox.heard, list.new())
     if heard(st) {
         for h in heard_now {

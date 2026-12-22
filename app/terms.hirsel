@@ -10,7 +10,7 @@ const FIRST: String = "rectangular"
 
 pub const TITLE: f32 = 44.0
 
-const FOOT: f32 = 92.0
+pub const FOOT: f32 = 92.0
 
 pub const MOST: u64 = 3000
 
@@ -126,6 +126,8 @@ pub type Terms {
     h: f32,
     // How much of the height is not the agreement but what to do with it.
     foot: f32,
+    // The highest the paper may hang.
+    least: f32,
     droop: f32,
     droop_v: f32,
     round: f32,
@@ -168,23 +170,25 @@ fn bare() -> ui_text.text.TextLayout {
         width: 0.0f32,
         height: 0.0f32,
         limit: 0.0f32,
+        fonts: 0,
     )
 }
 
-fn fresh() -> ui_edit.edit.TextEdit {
-    let mut ed = ui_edit.edit.new_rich(string.from(COPY))
+fn fresh(wording: String) -> ui_edit.edit.TextEdit {
+    let mut ed = ui_edit.edit.new_rich(string.from(wording))
     ed.max_len = Some(MOST)
-    let at = option.unwrap_or(string.find(COPY, 0, FIRST), 0u64)
+    let at = option.unwrap_or(string.find(wording, 0, FIRST), 0u64)
     ui_edit.edit.set_cursor(mut ed, at, false)
     ed
 }
 
-pub fn terms_new() -> Terms {
-    let r = rules.read(COPY, list.new())
+// `foot` is how much of the paper is below the text.
+pub fn terms_new(wording: String, foot: f32) -> Terms {
+    let r = rules.read(wording, list.new())
     let paper = option.unwrap_or(r.paper, ui_core.geom.hex(0xFFFFFF))
     let ink = option.unwrap_or(r.ink, ui_core.geom.hex(0x000000))
     Terms(
-        ed: fresh(),
+        ed: fresh(wording),
         lay: bare(),
         lift: list.new(),
         rules: take r,
@@ -203,7 +207,8 @@ pub fn terms_new() -> Terms {
         y: 0.0f32,
         w: 0.0f32,
         h: 0.0f32,
-        foot: FOOT,
+        foot: foot,
+        least: 62.0f32,
         droop: 0.0f32,
         droop_v: 0.0f32,
         round: 4.0f32,
@@ -323,13 +328,8 @@ pub fn at_rest(t: Terms) -> ui_core.geom.Rect noalloc {
 
 fn top_goal(t: Terms) -> f32 noalloc {
     let spare = t.vh - high_goal(t) - droop_goal(t)
-    // A narrow window has the panel above the paper.
-    let least = if num.lt(t.vw, 760.0f32) {
-        62.0f32
-    } else {
-        12.0f32
-    }
-    num.hi(spare * 0.5f32, least) - t.scroll
+    // The way back and the panel are above the paper.
+    num.hi(spare * 0.5f32, t.least) - t.scroll
 }
 
 pub fn struck(ed: ui_edit.edit.TextEdit) -> List[rules.Span] {
@@ -1487,17 +1487,7 @@ pub fn advance[M](
     ticks: u64,
     dt: f32,
 ) -> bool {
-    t.still = rr.reduce_motion
-    let opening = float.eq(t.vw, 0.0f32)
-    t.vw = rr.viewport.w
-    t.vh = rr.viewport.h
-    settle(mut t, mut rr.fonts, font)
-    if opening {
-        t.w = wide_goal(t)
-        t.h = high_goal(t)
-        t.y = top_goal(t)
-        t.x = (t.vw - t.w) * 0.5f32
-    }
+    begin(mut t, mut rr.fonts, font, rr.viewport.w, rr.viewport.h, rr.reduce_motion)
     let inbox = replace(mut t.inbox, list.new())
     for take input in take inbox {
         act(mut t, mut rr, font, take input)
@@ -1512,17 +1502,54 @@ pub fn advance[M](
         let (x, y, h) = caret(t)
         ui_core.root.set_ime_rect(mut rr, ui_core.geom.rect(x, y, 2.0f32, h))
     }
-    let p = rr.mouse_pos
-    if !float.eq(p.x, t.mouse_x) || !float.eq(p.y, t.mouse_y) {
-        stir(mut t, p.x, p.y)
+    point(mut t, rr.mouse_pos.x, rr.mouse_pos.y)
+    let any = run(mut t, mut rr.fonts, font, backdrop, ticks, dt)
+    any || ticks == 0 || list.len(rr.signals) > 0
+}
+
+// Fits it to a window. The first time, the paper is where it belongs at once.
+pub fn begin(
+    mut t: Terms,
+    mut reg: ui_text.text.FontRegistry,
+    font: u32,
+    vw: f32,
+    vh: f32,
+    still: bool,
+) {
+    t.still = still
+    let opening = float.eq(t.vw, 0.0f32)
+    t.vw = vw
+    t.vh = vh
+    settle(mut t, mut reg, font)
+    if opening {
+        t.w = wide_goal(t)
+        t.h = high_goal(t)
+        t.y = top_goal(t)
+        t.x = (t.vw - t.w) * 0.5f32
+    }
+}
+
+pub fn point(mut t: Terms, x: f32, y: f32) {
+    if !float.eq(x, t.mouse_x) || !float.eq(y, t.mouse_y) {
+        stir(mut t, x, y)
         t.pointed = 0.0f32
     }
+}
+
+pub fn run(
+    mut t: Terms,
+    mut reg: ui_text.text.FontRegistry,
+    font: u32,
+    backdrop: ui_core.geom.Color,
+    ticks: u64,
+    dt: f32,
+) -> bool {
     let mut any = false
     for _ in 0 .. ticks {
         any = step(mut t, backdrop, dt) || any
-        settle(mut t, mut rr.fonts, font)
+        settle(mut t, mut reg, font)
     }
-    any || ticks == 0 || list.len(rr.signals) > 0
+    any
 }
 
 // A copy of it in the middle of a picture `w` by `h`.
@@ -1541,7 +1568,7 @@ pub fn posed(t: Terms, w: f32, h: f32) -> Terms {
     p
 }
 
-// The tab was left.
+// Its page was left.
 pub fn leave[M](mut t: Terms, mut rr: ui_core.root.RenderRoot[M]) {
     if t.focused {
         t.focused = false

@@ -13,6 +13,9 @@ pub type Grain {
 }
 
 pub type Pile {
+    // How many messages there are, and the most pixels in their picture.
+    count: u32,
+    most: u64,
     vw: f32,
     vh: f32,
     scale: f32,
@@ -35,23 +38,22 @@ pub type Pile {
     settled: u64,
     tints: List[u32],
     shades: List[u32],
-    // The picture's number, where its pixels start, and how many there were in the store when it
-    // was last changed.
+    // The picture's number, and where its pixels start.
     image: u32,
     base: u64,
-    stored: u64,
     turn: u32,
 }
 
 const PART: u64 = 16
 
-// The most pixels in the picture: all of them are sent to the graphics card for every frame.
-const PIXELS: u64 = 1100000
-
 pub const HEAVY: f32 = 1500.0
 
-pub fn pile_new() -> Pile {
+// All of the picture's pixels are sent to the graphics card for every frame, so `most` is what
+// a frame may cost.
+pub fn pile_new(count: u32, most: u64) -> Pile {
     Pile(
+        count: count,
+        most: most,
         vw: 0.0f32,
         vh: 0.0f32,
         scale: 1.0f32,
@@ -71,7 +73,6 @@ pub fn pile_new() -> Pile {
         shades: list.new(),
         image: 0,
         base: 0,
-        stored: 0,
         turn: 0,
     )
 }
@@ -171,7 +172,7 @@ pub fn dress(mut p: Pile, replies: bool) {
     list.clear(mut p.tints)
     list.clear(mut p.shades)
     let ink = ui_core.geom.hex(0x101A17)
-    for id in 0u32 .. mail.TOTAL {
+    for id in 0u32 .. p.count {
         let c = colour(id, replies)
         list.push(mut p.tints, packed(c))
         list.push(mut p.shades, packed(palette.mix(c, ink, 0.24f32)))
@@ -202,18 +203,18 @@ pub fn fit(mut p: Pile, mut images: ui_core.image.ImageStore, vw: f32, vh: f32, 
     p.vw = vw
     p.vh = vh
     p.scale = scale
-    let most = num.of_u64(PIXELS)
+    let most = num.of_u64(p.most)
     let all = vw * scale * vh * scale
     // Picture pixels to one of the window's, along a side.
     let mut fine = 1.0f32
     while num.gt(all * fine * fine, most) {
         fine = 1.0f32 / (1.0f32 / fine + 1.0f32)
     }
-    while num.lt(all * fine * fine, 180000.0f32) {
+    while num.lt(all * fine * fine, num.lo(180000.0f32, most * 0.25f32)) {
         fine += 1.0f32
     }
     p.unit = 1.0f32 / (scale * fine)
-    let each = num.whole(all * fine * fine * 0.55f32 / num.of_u32(mail.TOTAL))
+    let each = num.whole(all * fine * fine * 0.55f32 / num.of_u32(p.count))
     let (cw, ch) = if each <= 1 {
         (1u64, 1u64)
     } else if each == 2 {
@@ -223,7 +224,8 @@ pub fn fit(mut p: Pile, mut images: ui_core.image.ImageStore, vw: f32, vh: f32, 
     } else if each == 4 {
         (2u64, 2u64)
     } else {
-        (3u64, 2u64)
+        let high = std.order.max(2u64, down_to(float.sqrt(num.of_u32(each) / 1.5f32)))
+        (std.order.max(3u64, int.widen(each) / high), high)
     }
     p.cw = cw
     p.ch = ch
@@ -251,12 +253,11 @@ pub fn fit(mut p: Pile, mut images: ui_core.image.ImageStore, vw: f32, vh: f32, 
                 pixel_base: int.narrow(p.base),
             ),
         )
-        for _ in 0 .. PIXELS + PIXELS / 8 {
+        for _ in 0 .. p.most + p.most / 8 {
             list.push(mut images.pixels, 0u32)
         }
-        p.stored = list.len(images.pixels)
     }
-    if need > PIXELS + PIXELS / 8 {
+    if need > p.most + p.most / 8 {
         fail("a pile of \(need) pixels")
     }
     let at: u64 = int.widen(p.image - 1)
@@ -675,8 +676,6 @@ fn pale(c: u32) -> u32 noalloc {
     ((c >> 1) & 0x7F7F7F) + 0x7F7F7F | 0xFF000000
 }
 
-const SPARE: u64 = 4096
-
 // Brings the picture up to date.
 pub fn paint(mut p: Pile, mut images: ui_core.image.ImageStore) {
     let mut any = list.len(p.air) > 0
@@ -720,16 +719,5 @@ pub fn paint(mut p: Pile, mut images: ui_core.image.ImageStore) {
         p.stale[ty / p.ch] = true
         p.stale[std.order.min(ty / p.ch + 1, p.rows - 1)] = true
     }
-    // A host sends the graphics card what was added to the store since the last frame, and all
-    // of it when the store got shorter. So for a change in the middle to be seen, it loses a
-    // word off its end every time.
-    let n = list.len(images.pixels)
-    if n == p.stored && n > p.base + PIXELS + PIXELS / 8 {
-        list.truncate(mut images.pixels, n - 1)
-    } else {
-        for _ in 0 .. SPARE {
-            list.push(mut images.pixels, 0u32)
-        }
-    }
-    p.stored = list.len(images.pixels)
+    ui_core.image.pixels_changed(mut images, p.image)
 }

@@ -96,7 +96,12 @@ pub fn step(
     let more = list.len(page.root.signals) > 0
     frame.wants_frames = page.moving || more || ui_core.root.in_motion(page.root)
     frame.cursor = page.host.cursor
-    frame.title = clone(page.host.title)
+    let at = good_fences.hall.bound_for(page.st)
+    frame.title = if at == Gallery || page.st.next {
+        clone(page.host.title)
+    } else {
+        "\(good_fences.gallery.title(at)) · \(page.host.title)"
+    }
     frame.ime_active = page.host.ime_active
     frame.ime_x = page.host.ime_x
     frame.ime_y = page.host.ime_y
@@ -120,6 +125,44 @@ pub fn asks(mut page: Page) -> List[good_fences.play.Ask] {
 
 pub fn sent(mut page: Page, take what: String) {
     page.st.sent = take what
+}
+
+// ---- the address ----------------------------------------------------------------
+
+fn named(page: good_fences.play.Page) -> String {
+    match page {
+        Gallery => "",
+        Preferences => "preferences",
+        Terms => "terms",
+        Inbox => "inbox",
+    }
+}
+
+fn called(name: String) -> good_fences.play.Page {
+    if name == "preferences" {
+        Preferences
+    } else if name == "terms" {
+        Terms
+    } else if name == "inbox" {
+        Inbox
+    } else {
+        Gallery
+    }
+}
+
+// What the visitor is at, or on the way to: a showcase by name, or nothing for the gallery.
+pub fn at(mut page: Page) -> String {
+    named(good_fences.hall.bound_for(page.st))
+}
+
+// Sends them there the way a click would, unless they are still on the way somewhere.
+pub fn visit(mut page: Page, name: String) {
+    good_fences.hall.visit(mut page.st, called(name))
+}
+
+// Opens the page there.
+pub fn start_at(mut page: Page, name: String) {
+    good_fences.hall.start_at(mut page.st, called(name))
 }
 
 // ---- two windows ----------------------------------------------------------------

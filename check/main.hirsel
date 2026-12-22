@@ -103,6 +103,7 @@ fn two(out: Stdout, out_dir: Dir, fonts_root: Dir) -> Result[(), ShotError] wait
     let mut next = drive.next_new(1.0f32, y, drive.faces(fonts_root))
     p.st.can.next = true
     drive.frames(mut p, 3)
+    let _ = drive.enter(mut p, good_fences.play.KEY_PREFERENCES)
     let _ = drive.click_key(mut p, good_fences.play.KEY_KEEP)
     drive.frames(mut p, 200)
     let _ = drive.click_key(mut p, good_fences.play.KEY_SIGN)
@@ -128,6 +129,50 @@ fn two(out: Stdout, out_dir: Dir, fonts_root: Dir) -> Result[(), ShotError] wait
     Ok(())
 }
 
+// The gallery: at first, a while later, with the pointer on one, and the way in and out.
+fn gallery(
+    out: Stdout,
+    out_dir: Dir,
+    fonts_root: Dir,
+    clock: Clock,
+    small: bool,
+) -> Result[(), ShotError] waits {
+    let (w, h, scale, tag) = if small {
+        (390.0f32, 844.0f32, 2.0f32, "gallery-tall")
+    } else {
+        (good_fences.app.W, good_fences.app.H, 1.5f32, "gallery")
+    }
+    let mut p = drive.player_new(w, h, scale, drive.faces(fonts_root))
+    drive.frames(mut p, 2)
+    shot(mut p, out_dir, "\(tag)-1-first.png", true)?
+    drive.frames(mut p, 178)
+    shot(mut p, out_dir, "\(tag)-2-later.png", true)?
+    if let Some((x, y)) = drive.middle(p, good_fences.play.KEY_TERMS) {
+        drive.point(mut p, x, y)
+    }
+    let t0 = host.mono_ns(clock)
+    drive.frames(mut p, 240)
+    say(out, "us a frame of the gallery: \((host.mono_ns(clock) - t0) / 240000)")
+    shot(mut p, out_dir, "\(tag)-3-hover.png", true)?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_TERMS)
+    drive.frames(mut p, 10)
+    shot(mut p, out_dir, "\(tag)-4-growing.png", true)?
+    drive.frames(mut p, 20)
+    shot(mut p, out_dir, "\(tag)-5-veil.png", true)?
+    drive.settle(mut p)
+    shot(mut p, out_dir, "\(tag)-6-terms.png", true)?
+    let _ = drive.strike(mut p, 4)
+    drive.frames(mut p, 60)
+    let _ = drive.enter(mut p, good_fences.play.KEY_BACK)
+    let _ = drive.enter(mut p, good_fences.play.KEY_INBOX)
+    shot(mut p, out_dir, "\(tag)-7-inbox.png", true)?
+    let _ = drive.enter(mut p, good_fences.play.KEY_BACK)
+    drive.point(mut p, 4.0f32, 4.0f32)
+    drive.frames(mut p, 300)
+    shot(mut p, out_dir, "\(tag)-8-back.png", true)?
+    Ok(())
+}
+
 fn agreement(
     out: Stdout,
     out_dir: Dir,
@@ -142,8 +187,7 @@ fn agreement(
     }
     let mut p = drive.player_new(w, h, 1.5f32, drive.faces(fonts_root))
     drive.frames(mut p, 3)
-    shot(mut p, out_dir, "\(tag)-0-general.png", true)?
-    let _ = drive.click_key(mut p, good_fences.play.KEY_TERMS)
+    let _ = drive.enter(mut p, good_fences.play.KEY_TERMS)
     drive.frames(mut p, 6)
     shot(mut p, out_dir, "\(tag)-1-read.png", true)?
     let _ = drive.click_key(mut p, good_fences.play.KEY_ONE)
@@ -203,7 +247,7 @@ fn heap(
     }
     let mut p = drive.player_new(w, h, scale, drive.faces(fonts_root))
     drive.frames(mut p, 3)
-    let _ = drive.click_key(mut p, good_fences.play.KEY_INBOX)
+    let _ = drive.enter(mut p, good_fences.play.KEY_INBOX)
     drive.frames(mut p, 6)
     let f = good_fences.inbox.frame(w, h)
     drive.click(mut p, f.x + 200.0f32, f.y + 44.0f32 + f.row * 2.5f32)
@@ -263,6 +307,7 @@ pub fn main(
     let mut small = false
     let mut terms = false
     let mut inbox = false
+    let mut hall = false
     let mut only: List[String] = list.new()
     for i in 0 .. args.len(argv) {
         match args.get(argv, i) {
@@ -273,7 +318,9 @@ pub fn main(
                 if word == "sounds" {
                     return sounds(out, out_dir, clock)
                 }
-                if word == "inbox" {
+                if word == "gallery" {
+                    hall = true
+                } else if word == "inbox" {
                     inbox = true
                 } else if word == "tall" {
                     small = true
@@ -285,6 +332,9 @@ pub fn main(
             },
             None => {},
         }
+    }
+    if hall {
+        return gallery(out, out_dir, fonts_root, clock, small)
     }
     if inbox {
         return heap(out, out_dir, fonts_root, clock, small)
@@ -304,6 +354,7 @@ pub fn main(
     }
     let mut p = drive.player_new(w, h, scale, drive.faces(fonts_root))
     drive.frames(mut p, 3)
+    let _ = drive.enter(mut p, good_fences.play.KEY_PREFERENCES)
     shot(mut p, out_dir, "\(tag)1-office.png", among(only, "1"))?
     let _ = drive.click_key(mut p, good_fences.play.KEY_KEEP)
     drive.frames(mut p, 24)

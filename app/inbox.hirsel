@@ -110,7 +110,7 @@ pub fn inbox_new() -> Inbox {
         marked: 0,
         took: 0.0f32,
         wave: 0.0f32,
-        pile: pile.pile_new(),
+        pile: pile.pile_new(mail.TOTAL, 1100000),
         x: 0.0f32,
         y: 0.0f32,
         seen: false,

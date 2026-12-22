@@ -1,0 +1,398 @@
+// What the gallery looks like.
+
+type Node = ui_core.vnode.Element[play.Msg]
+
+pub const VERMILION: u32 = 0xC8381F
+
+const CREAM: u32 = 0xF8F6EF
+
+const NIGHT: u32 = 0x192522
+
+const PAD: f32 = 24.0
+
+pub fn wall(page: play.Page) -> ui_core.geom.Color noalloc {
+    match page {
+        Terms => ui_core.geom.hex(VERMILION),
+        Inbox => ui_core.geom.hex(NIGHT),
+        _ => ui_core.geom.hex(CREAM),
+    }
+}
+
+fn on_wall(page: play.Page) -> ui_core.geom.Color noalloc {
+    if page == Terms || page == Inbox {
+        ui_core.geom.hex(CREAM)
+    } else {
+        ui_core.geom.hex(NIGHT)
+    }
+}
+
+pub fn title(page: play.Page) -> String {
+    match page {
+        Gallery => "Good Fences",
+        Preferences => "Preferences",
+        Terms => "Terms",
+        Inbox => "Inbox",
+    }
+}
+
+// What is going on in there, as it was left.
+fn line(st: play.State, page: play.Page) -> String {
+    match page {
+        Terms => match st.terms.stamp {
+            Some(s) => if s.amended {
+                "Agreed, as amended."
+            } else {
+                "Agreed. Nobody read it."
+            },
+            None => "The window is whatever the text still says.",
+        },
+        Inbox => {
+            let n = inbox.unread(st.inbox)
+            if n == 0 {
+                "Nothing unread. For now."
+            } else {
+                "\(mail.thousands(n)) unread"
+            }
+        },
+        _ => {
+            let n = flock.out(st.field)
+            if st.phase == Office || st.phase == Closing || n == 0 {
+                "The controls would rather be sheep."
+            } else if n == 1 {
+                "One of them is still out."
+            } else {
+                "\(n) of them are still out."
+            }
+        },
+    }
+}
+
+fn call(page: play.Page) -> String {
+    match page {
+        Terms => "Strike a clause →",
+        Inbox => "Dig yourself out →",
+        _ => "Herd them home →",
+    }
+}
+
+// A picture of controls has nothing to press, type into or tab to.
+fn still_life(take v: Node) -> Node {
+    match take v {
+        BoxNode(
+            key: _,
+            style: take rs,
+            hover_look: _,
+            pressed_look: _,
+            on_click: _,
+            label: take lb,
+            value: take vl,
+            children: take kids,
+        ) => {
+            let mut calm: List[Node] = list.with_capacity(list.len(kids))
+            for take k in take kids {
+                list.push(mut calm, still_life(take k))
+            }
+            BoxNode(
+                key: 0,
+                style: take rs,
+                hover_look: None,
+                pressed_look: None,
+                on_click: None,
+                label: take lb,
+                value: take vl,
+                children: take calm,
+            )
+        },
+        TextInputNode(
+            key: _,
+            value: take val,
+            placeholder: _,
+            style: take rs,
+            focus_look: _,
+            on_submit: _,
+            label: _,
+            source: _,
+        ) => TextNode(key: 0, content: take val, style: take rs),
+        OverlayNode(
+            key: _,
+            spec,
+            style: take rs,
+            on_dismiss: _,
+            label: take lb,
+            child: take ch,
+        ) => {
+            let inner = box.unbox(take ch)
+            OverlayNode(
+                key: 0,
+                spec: spec,
+                style: take rs,
+                on_dismiss: None,
+                label: take lb,
+                child: box.new(still_life(take inner)),
+            )
+        },
+        FocusableNode(child: take ch, ..) => still_life(box.unbox(take ch)),
+        take other => take other,
+    }
+}
+
+fn hill(st: play.State, mut held: ui_core.reuse.Regions) -> List[Node] {
+    let mut kids: List[Node] = list.new()
+    if list.is_empty(st.hall.hill) {
+        return kids
+    }
+    let mut bits: List[Node] = list.new()
+    scene.meadow(mut bits, st.hall.hill[0], mut held)
+    for take b in take bits {
+        list.push(mut kids, still_life(take b))
+    }
+    kids
+}
+
+fn paper(st: play.State, pal: palette.Palette, mut reg: ui_text.text.FontRegistry) -> List[Node] {
+    let mut kids: List[Node] = list.new()
+    contract.picture(mut kids, st, st.hall.terms, pal, mut reg, true)
+    kids
+}
+
+fn inside(x: f32, y: f32, w: f32, h: f32, take kids: List[Node]) -> Node {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+        [NoPointer, SemHidden],
+        ui_core.vnode.box_v([W(w), H(h)], take kids),
+    )
+}
+
+fn pane(
+    mut kids: List[Node],
+    st: play.State,
+    pal: palette.Palette,
+    i: u64,
+    grown: f32,
+    mut held: ui_core.reuse.Regions,
+    mut reg: ui_text.text.FontRegistry,
+) {
+    let (w, h) = (st.field.w, st.field.h)
+    let page = hall.page_of(i)
+    let from = hall.pane(st.hall.lit, i, w, h)
+    let x = num.lerp(from.x, 0.0f32, grown)
+    let y = num.lerp(from.y, 0.0f32, grown)
+    let pw = num.lerp(from.w, w, grown)
+    let ph = num.lerp(from.h, h, grown)
+    let (vw, vh) = hall.view_of(w, h)
+    let high = hall.words_high(w, h)
+    let roomy = hall.abreast(w, h)
+    let fore = on_wall(page)
+    // It goes a little way under the next one, so nothing shows between them.
+    let under = if num.gt(grown, 0.0f32) {
+        0.0f32
+    } else {
+        1.0f32
+    }
+    let left = (pw - vw) * 0.5f32
+    let mut bits: List[Node] = list.new()
+    if page == Preferences {
+        // The ground stays at the pane's foot.
+        list.push(mut bits, inside(left, ph - vh, vw, vh, hill(st, mut held)))
+    } else if page == Terms {
+        let wide = hall.paper_wide(w, h)
+        list.push(
+            mut bits,
+            inside((pw - wide) * 0.5f32, high, wide, vh - high, paper(st, pal, mut reg)),
+        )
+    } else if st.hall.heap.image != 0 {
+        let (iw, ih) = pile.size(st.hall.heap)
+        list.push(
+            mut bits,
+            inside(
+                left,
+                ph - ih,
+                iw,
+                ih,
+                [mailbox.heap(st.hall.heap.image, 0.0f32, 0.0f32, iw, ih)],
+            ),
+        )
+    }
+
+    // The words keep their width, so a pane growing under the pointer does not set them anew.
+    let column = if roomy {
+        w * hall.NARROW - PAD * 2.0f32
+    } else {
+        w - PAD * 2.0f32
+    }
+    let faded = 1.0f32 - num.smooth(0.0f32, 0.35f32, grown)
+    let (big, small) = if roomy {
+        (34.0f32, 15.0f32)
+    } else {
+        (24.0f32, 13.0f32)
+    }
+    let accent = if page == Preferences {
+        pal.dye
+    } else {
+        fore
+    }
+    list.push(
+        mut bits,
+        ui_core.vnode.overlay(
+            0,
+            ui_core.vnode.spec_inline(
+                AnchorTopLeft,
+                AnchorTopLeft,
+                PAD,
+                if roomy {
+                    24.0f32
+                } else {
+                    12.0f32
+                },
+            ),
+            [NoPointer, SemHidden, Opacity(faded)],
+            ui_core.vnode.box_v(
+                [
+                    W(column),
+                    Col,
+                    Gap(
+                        if roomy {
+                            7.0f32
+                        } else {
+                            3.0f32
+                        },
+                    ),
+                ],
+                [
+                    ui_core.vnode.text_v(
+                        title(page),
+                        [FontSize(big), FontId(st.fonts.black), TextColor(fore), NoWrap],
+                    ),
+                    ui_core.vnode.text_v(
+                        line(st, page),
+                        [FontSize(small), FontId(st.fonts.regular), TextColor(fore), Wrap],
+                    ),
+                    ui_core.vnode.text_v(
+                        call(page),
+                        [FontSize(small), FontId(st.fonts.semi), TextColor(accent), NoWrap],
+                    ),
+                ],
+            ),
+        ),
+    )
+    if num.gt(grown, 0.0f32) {
+        let shade = parts.tint(wall(page), num.smooth(0.2f32, 1.0f32, grown))
+        list.push(mut bits, parts.at(0.0f32, 0.0f32, [W(pw), H(ph), Bg(shade)]))
+    } else {
+        list.push(
+            mut bits,
+            parts.holding(
+                0.0f32,
+                0.0f32,
+                ui_core.vnode.described(
+                    ui_core.vnode.clickable(
+                        hall.key_of(page),
+                        [W(pw), H(ph), Cursor(CursorPointer), SemRole(RoleButton), FocusRingInset],
+                        list.new(),
+                        Visit(page),
+                        list.new(),
+                    ),
+                    title(page),
+                    line(st, page),
+                ),
+            ),
+        )
+    }
+    list.push(
+        mut kids,
+        ui_core.vnode.overlay(
+            0,
+            ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+            [],
+            ui_core.vnode.box_v([W(pw + under), H(ph + under), Clip, Bg(wall(page))], take bits),
+        ),
+    )
+}
+
+pub fn picture(
+    mut kids: List[Node],
+    st: play.State,
+    mut held: ui_core.reuse.Regions,
+    mut reg: ui_text.text.FontRegistry,
+) {
+    let (w, _) = (st.field.w, st.field.h)
+    let pal = palette.at(15.0f32, 0)
+    let ink = ui_core.geom.hex(NIGHT)
+    list.push(mut kids, parts.at(0.0f32, 0.0f32, [W(w), H(hall.BAR), Bg(ui_core.geom.hex(CREAM))]))
+    list.push(
+        mut kids,
+        parts.words(
+            PAD,
+            17.0f32,
+            "Good Fences",
+            [FontSize(22.0), FontId(st.fonts.black), TextColor(ink), NoWrap, SemRole(RoleHeading)],
+        ),
+    )
+    if !num.lt(w, 700.0f32) {
+        list.push(
+            mut kids,
+            parts.words(
+                PAD + 160.0f32,
+                24.0f32,
+                "Three windows that will not behave.",
+                [FontSize(14.0), FontId(st.fonts.regular), TextColor(pal.mute), NoWrap],
+            ),
+        )
+    }
+    // The one on its way goes over the others.
+    let mut last = hall.COUNT
+    let mut grown = 0.0f32
+    if let Some(p) = st.passage {
+        grown = hall.grown(p)
+        for i in 0 .. hall.COUNT {
+            if hall.page_of(i) == p.page {
+                last = i
+            }
+        }
+    }
+    for i in 0 .. hall.COUNT {
+        if i != last {
+            pane(mut kids, st, pal, i, 0.0f32, mut held, mut reg)
+        }
+    }
+    if last < hall.COUNT {
+        pane(mut kids, st, pal, last, grown, mut held, mut reg)
+    }
+}
+
+// The way back, on every showcase.
+pub fn way_back(st: play.State, pal: palette.Palette) -> Node {
+    let (dx, dy) = if st.field.pen.below {
+        (18.0f32, 20.0f32)
+    } else {
+        (16.0f32, 16.0f32)
+    }
+    ui_core.vnode.overlay(
+        play.KEY_BACK + 100,
+        ui_core.vnode.spec_top(AnchorTopLeft, AnchorTopLeft, dx, dy, 50),
+        [BlockMouse],
+        ui_core.vnode.named(
+            ui_core.vnode.button(
+                play.KEY_BACK,
+                "← Gallery",
+                [
+                    W(92.0),
+                    H(32.0),
+                    Radius(4.0),
+                    Bg(pal.card),
+                    Border(width: 1.0, color: pal.rule),
+                    TextColor(pal.ink),
+                    FontSize(13.0),
+                    FontId(st.fonts.semi),
+                    NoWrap,
+                    AlignItems(AlignCenter),
+                    JustifyContent(JustifyCenter),
+                ],
+                [Border(width: 1.0, color: pal.mute)],
+                Visit(Gallery),
+            ),
+            "Back to the gallery",
+        ),
+    )
+}

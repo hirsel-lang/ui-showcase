@@ -639,124 +639,6 @@ fn sheep(mut kids: List[Node], t: terms.Terms, pal: palette.Palette) {
     }
 }
 
-// What a tab has on either side of its name. A phone has little to spare.
-fn tab_pad(st: play.State) -> f32 noalloc {
-    if num.lt(st.field.w, 430.0f32) {
-        7.0f32
-    } else {
-        10.0f32
-    }
-}
-
-fn tab_button(
-    st: play.State,
-    ink: ui_core.geom.Color,
-    tab: play.Tab,
-    key: u64,
-    take name: String,
-) -> Node {
-    let on = st.tab == tab
-    ui_core.vnode.button(
-        key,
-        take name,
-        [
-            H(28.0),
-            PadXY(x: tab_pad(st), y: 0.0),
-            Radius(3.0),
-            Bg(parts.tint(
-                ink,
-                if on {
-                    0.09f32
-                } else {
-                    0.0f32
-                },
-            )),
-            TextColor(
-                if on {
-                    ink
-                } else {
-                    parts.tint(ink, 0.66f32)
-                },
-            ),
-            FontSize(13.0),
-            FontId(st.fonts.semi),
-            NoWrap,
-            AlignItems(AlignCenter),
-            JustifyContent(JustifyCenter),
-            SemRole(RoleTab),
-            SemSelected(on),
-        ],
-        [Bg(parts.tint(ink, 0.13f32))],
-        Show(tab),
-    )
-}
-
-// The last one says how much there is to do.
-fn mail_tab(st: play.State) -> String {
-    let n = inbox.unread(st.inbox)
-    if n == 0 {
-        "Inbox"
-    } else {
-        "Inbox (\(mail.thousands(n)))"
-    }
-}
-
-pub fn tabs(st: play.State, ink: ui_core.geom.Color) -> Node {
-    ui_core.vnode.row(
-        [Gap(4.0), AlignItems(AlignCenter), SemRole(RoleTabList)],
-        [
-            tab_button(st, ink, General, play.KEY_GENERAL, "General"),
-            tab_button(st, ink, Terms, play.KEY_TERMS, "Terms"),
-            tab_button(st, ink, Inbox, play.KEY_INBOX, mail_tab(st)),
-        ],
-    )
-}
-
-// The tabs on paper that sags.
-fn hung_tabs(
-    mut kids: List[Node],
-    st: play.State,
-    t: terms.Terms,
-    mut reg: ui_text.text.FontRegistry,
-    ink: ui_core.geom.Color,
-) {
-    let all: List[
-        (play.Tab, u64, String),
-    ] = [
-        (Inbox, play.KEY_INBOX, mail_tab(st)),
-        (Terms, play.KEY_TERMS, "Terms"),
-        (General, play.KEY_GENERAL, "General"),
-    ]
-    let pad = tab_pad(st)
-    let mut x = t.w - 8.0f32
-    for (tab, key, name) in all {
-        let w = wide_of(mut reg, name, st.fonts.semi, 13.0f32) + pad * 2.0f32
-        x -= w
-        let on = press(
-            mut kids,
-            t,
-            key,
-            x,
-            8.0f32,
-            w,
-            28.0f32,
-            name,
-            [SemRole(RoleTab), SemSelected(tab == st.tab)],
-            Show(tab),
-        )
-        if tab == st.tab || on {
-            fill(mut kids, t, x, 8.0f32, w, 28.0f32, palette.mix(t.paper, ink, 0.09f32))
-        }
-        let color = if tab == st.tab {
-            ink
-        } else {
-            parts.tint(ink, 0.66f32)
-        }
-        script(mut kids, t, mut reg, name, st.fonts.semi, 13.0f32, x + pad, 26.6f32, color)
-        x -= 4.0f32
-    }
-}
-
 // `posed` is for a picture to keep: only the paper and what is on it.
 pub fn picture(
     mut kids: List[Node],
@@ -789,12 +671,10 @@ pub fn picture(
     let up = num.hi(bend - terms.TITLE, 0.0f32)
     let inset = num.hi(bend - float.sqrt(bend * bend - up * up), 1.0f32)
     rule(mut kids, t, inset, t.w - inset, terms.TITLE, 1.0f32, palette.mix(t.paper, ink, 0.18f32))
-    let title = if posed {
-        "Terms"
-    } else {
-        "Preferences"
+    line(mut kids, t, mut reg, "Terms", st.fonts.semi, 15.0f32, 18.0f32, 27.0f32, ink)
+    if !posed {
+        list.push(mut kids, parts.heading(t.x, t.y, t.w, terms.TITLE, "Terms"))
     }
-    line(mut kids, t, mut reg, title, st.fonts.semi, 15.0f32, 18.0f32, 27.0f32, ink)
     chosen(mut kids, t, palette.mix(t.paper, pal.dye, 0.24f32))
     if !posed {
         let left = terms.margin(t.laid_w) - 6.0f32
@@ -834,14 +714,6 @@ pub fn picture(
     if t.focused && !posed {
         let (x, y, h) = terms.caret(t)
         list.push(mut kids, parts.at(x - 0.75f32, y, [W(1.5), H(h), Bg(ink)]))
-    }
-    if !posed && terms.sags(t) {
-        hung_tabs(mut kids, st, t, mut reg, ink)
-    } else if !posed {
-        list.push(
-            mut kids,
-            parts.at_right(play.KEY_TABS, t.x + t.w - 8.0f32, t.y + 8.0f32, tabs(st, ink)),
-        )
     }
     if let Some(s) = t.stamp {
         stamp(mut kids, st, t, mut reg, s)

@@ -106,6 +106,23 @@ pub fn click_key(mut p: Player, key: u64) -> bool {
     }
 }
 
+// Into the showcase behind `key`, or back out of one, until it has arrived.
+pub fn enter(mut p: Player, key: u64) -> bool {
+    let ok = click_key(mut p, key)
+    settle(mut p)
+    ok
+}
+
+// Until whatever the gallery is opening or closing is open or shut.
+pub fn settle(mut p: Player) {
+    let mut left = 120u64
+    while option.is_some(p.st.passage) && left > 0 {
+        frame(mut p)
+        left -= 1
+    }
+    frames(mut p, 2)
+}
+
 // A press of clause `n`'s number, counted from one.
 pub fn strike(mut p: Player, n: u64) -> bool {
     click_key(mut p, good_fences.play.KEY_CLAUSE + n - 1)

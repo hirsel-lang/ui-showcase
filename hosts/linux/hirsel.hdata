@@ -11,10 +11,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_host_linux",
                 major: 0,
-                root: "sha256:a5256f3f01f014710954366fc17ede13b72d9f8cf2e08e805fcf51ddb25b88ac",
+                root: "sha256:ae48ce46b0dfacfecce38a5d4075da048bd1df571d409851ee40131d57929e5b",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/ui",
-                    rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8",
+                    rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192",
                     dir: Some("ui_host_linux"),
                 ),
                 authority: [Clock, Foreign],
@@ -25,7 +25,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_core",
                 major: 0,
-                root: "sha256:3348c78a8df66ba339e4493a7314eaa009f62420789c86ac88c53f199302864f",
+                root: "sha256:7643f366fd69e3c2cb46e72f486f7c1c3e518a527b7fefe38adb3579c0c9e61a",
                 locator: Store,
                 authority: [],
             ),

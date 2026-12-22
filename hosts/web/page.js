@@ -15,11 +15,6 @@ let web;
 let limits;
 const call = (name, ...values) => unwrapOutcome(name, web[name](...values, limits));
 
-// The library keeps Ctrl+R for the app, which has no use for it: reload, as everywhere else.
-addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.stopImmediatePropagation();
-}, true);
-
 // ---- sound -----------------------------------------------------------------------
 
 let ear = null;
@@ -95,6 +90,35 @@ addEventListener('pagehide', () => next?.close());
 // The app stops here, and the other window may still have something to say.
 addEventListener('beforeunload', () => { web = null; });
 
+// ---- the address -------------------------------------------------------------------
+
+// Each showcase has its own, and the browser's Back leaves one the way the button does.
+const named = () => ['preferences', 'terms', 'inbox'].find((name) => location.hash === `#${name}`) ?? '';
+let shown = '';
+let wanted = null;
+let schedule = () => {};
+addEventListener('popstate', () => {
+  if (first || !web) return;
+  wanted = named();
+  schedule();
+});
+
+function follow() {
+  const at = call('at');
+  if (wanted !== null) {
+    // Someone still on the way in or out has to arrive first.
+    if (at !== wanted) {
+      call('visit', wanted);
+      return schedule();
+    }
+    [shown, wanted] = [at, null];
+  }
+  if (at === shown) return;
+  shown = at;
+  if (!at && history.state?.inside) return history.back();
+  history.pushState(at ? { inside: true } : null, '', `${location.pathname}${location.search}${at && `#${at}`}`);
+}
+
 // ---- the picture ---------------------------------------------------------------------
 
 async function give(png, words, name) {
@@ -150,7 +174,12 @@ mountHirselApp({
       return frame;
     };
     call('drawn_with', names[backend.toLowerCase()] ?? backend);
-    if (first) call('become_next');
+    if (first) {
+      call('become_next');
+    } else {
+      call('start_at', named());
+      shown = call('at');
+    }
     // A phone has one window at a time.
     const windows = !matchMedia('(pointer: coarse)').matches;
     return web.can(windows && !first, 'AudioContext' in window && !first, home.replace(/^https?:\/\/|\/$/g, ''), limits);
@@ -162,6 +191,7 @@ mountHirselApp({
       const hands = asks.filter((ask) => ask.tag === 'Tell').map((ask) => ask.value);
       return first.postMessage({ at: place(), hands }, location.origin);
     }
+    follow();
     asks.forEach(answer);
     if (next?.closed) shutNext();
     if (!next) return;
@@ -172,6 +202,8 @@ mountHirselApp({
     backend = message.match(/^Loading WASM \((.*)\)/)?.[1] ?? backend;
     if (message.includes(' quads ')) note.hidden = true;
   },
+}).then((app) => {
+  schedule = app.schedule;
 }).catch((err) => {
   console.error(err);
   note.hidden = false;

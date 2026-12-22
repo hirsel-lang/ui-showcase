@@ -291,6 +291,16 @@ fn act(
     )
 }
 
+// It says how much there is to do.
+fn name(b: inbox.Inbox) -> String {
+    let n = inbox.unread(b)
+    if n == 0 {
+        "Inbox"
+    } else {
+        "Inbox (\(mail.thousands(n)))"
+    }
+}
+
 fn window(
     mut kids: List[Node],
     st: play.State,
@@ -311,19 +321,19 @@ fn window(
     list.push(mut kids, parts.at(f.x, f.y + terms.TITLE, [W(f.w), H(1.0), Bg(pal.rule)]))
     list.push(
         mut kids,
-        text(st, f.x + 18.0f32, f.y + 13.0f32, "Preferences", 15.0f32, true, pal.ink, 120.0f32),
+        parts.words(
+            f.x + 18.0f32,
+            f.y + 13.0f32,
+            name(b),
+            [
+                FontSize(15.0),
+                FontId(st.fonts.semi),
+                TextColor(pal.ink),
+                NoWrap,
+                SemRole(RoleHeading),
+            ],
+        ),
     )
-    if !posed {
-        list.push(
-            mut kids,
-            parts.at_right(
-                play.KEY_TABS,
-                f.x + f.w - 8.0f32,
-                f.y + 8.0f32,
-                contract.tabs(st, pal.ink),
-            ),
-        )
-    }
     let inner = match b.stage {
         Tidy | Opening => rows(st, b, pal, f),
         Pouring => {
@@ -718,7 +728,7 @@ pub fn picture(mut kids: List[Node], st: play.State, b: inbox.Inbox, pal: palett
     held(mut kids, st, b, pal)
 }
 
-fn heap(id: u32, x: f32, y: f32, w: f32, h: f32) -> Node {
+pub fn heap(id: u32, x: f32, y: f32, w: f32, h: f32) -> Node {
     ui_core.vnode.overlay(
         0,
         ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),

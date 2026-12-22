@@ -14,6 +14,7 @@ fn sky(mut p: drive.Player) -> u32 {
 fn round(fonts: Dir, w: f32, h: f32) waits {
     let mut p = drive.player_new(w, h, 1.0f32, drive.faces(fonts))
     drive.frames(mut p, 3)
+    assert(drive.enter(mut p, good_fences.play.KEY_PREFERENCES))
     assert(drive.click_key(mut p, good_fences.play.KEY_KEEP))
     drive.frames(mut p, 210)
     assert(p.st.field.critters[0].mode != Home)
@@ -61,6 +62,7 @@ fn a_stray_comes_home_with_its_value(fonts: Dir) waits {
     let mut p = drive.player_new(good_fences.app.W, good_fences.app.H, 1.0f32, drive.faces(fonts))
     let mut next = drive.next_new(1.0f32, y, drive.faces(fonts))
     drive.frames(mut p, 3)
+    assert(drive.enter(mut p, good_fences.play.KEY_PREFERENCES))
     assert(drive.click_key(mut p, good_fences.play.KEY_KEEP))
     drive.frames(mut p, 210)
     let time = good_fences.flock.TIME
@@ -148,7 +150,7 @@ fn blank(mut p: drive.Player, x: f32, y: f32) -> bool {
 fn a_struck_clause_lets_go(fonts: Dir) waits {
     let mut p = drive.player_new(good_fences.app.W, good_fences.app.H, 1.0f32, drive.faces(fonts))
     drive.frames(mut p, 3)
-    assert(drive.click_key(mut p, good_fences.play.KEY_TERMS))
+    assert(drive.enter(mut p, good_fences.play.KEY_TERMS))
     drive.frames(mut p, 30)
     let t = good_fences.terms.at_rest(p.st.terms)
     // The middle of the title bar, which is above the paper once it sags.
@@ -207,7 +209,7 @@ fn all_there(b: good_fences.inbox.Inbox) {
 fn a_hundred_thousand_messages(fonts: Dir) waits {
     let mut p = drive.player_new(390.0f32, 844.0f32, 1.0f32, drive.faces(fonts))
     drive.frames(mut p, 3)
-    assert(drive.click_key(mut p, good_fences.play.KEY_INBOX))
+    assert(drive.enter(mut p, good_fences.play.KEY_INBOX))
     drive.frames(mut p, 6)
     assert(drive.click_key(mut p, good_fences.play.KEY_ALL))
     drive.frames(mut p, 300)
@@ -228,4 +230,48 @@ fn a_hundred_thousand_messages(fonts: Dir) waits {
         left -= 1
     }
     assert(p.st.inbox.landed && p.st.inbox.pile.settled == 0)
+}
+
+fn key(mut p: drive.Player, code: u32) {
+    ui_core.root.handle_key_event(mut p.rr, KeyDown(codepoint: 0, key_code: code, mods: 0))
+    drive.frame(mut p)
+    drive.settle(mut p)
+}
+
+// By keyboard alone: Tab finds each showcase past the pictures of it, Enter opens it with the
+// way back in focus, Escape returns to where one left from, and what was done inside stays done.
+@test
+fn in_and_out_by_keyboard(fonts: Dir) waits {
+    let mut p = drive.player_new(good_fences.app.W, good_fences.app.H, 1.0f32, drive.faces(fonts))
+    drive.frames(mut p, 30)
+    let all = [
+        good_fences.play.KEY_PREFERENCES,
+        good_fences.play.KEY_TERMS,
+        good_fences.play.KEY_INBOX,
+    ]
+    for way_in in all {
+        let mut presses = 0u64
+        while ui_core.root.focused_key(p.rr) != way_in {
+            presses += 1
+            if presses > 5 {
+                fail("Tab does not reach \(way_in)")
+            }
+            key(mut p, ui_core.root.KEY_TAB)
+        }
+        key(mut p, ui_core.root.KEY_ENTER)
+        assert(good_fences.hall.key_of(p.st.page) == way_in)
+        assert(ui_core.root.focused_key(p.rr) == good_fences.play.KEY_BACK)
+        if way_in == good_fences.play.KEY_TERMS {
+            assert(drive.strike(mut p, 2))
+        }
+        key(mut p, ui_core.root.KEY_ESCAPE)
+        assert(p.st.page == Gallery)
+        if way_in == good_fences.play.KEY_TERMS {
+            // The strike was a click, so the focus did not come along.
+            let _ = ui_core.root.focus_key(mut p.rr, way_in)
+        }
+        assert(ui_core.root.focused_key(p.rr) == way_in)
+    }
+    assert(drive.enter(mut p, good_fences.play.KEY_TERMS))
+    assert(list.len(good_fences.terms.struck(p.st.terms.ed)) > 0)
 }

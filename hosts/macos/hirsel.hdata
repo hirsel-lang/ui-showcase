@@ -11,10 +11,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_host_darwin",
                 major: 0,
-                root: "sha256:b5d759d2925b83b9263d7b6cbfd6654ac634e41c2bde6ee3233b3fa1c0628be7",
+                root: "sha256:c8c95ba5550e7a847b5633d701a42937afe4caf5c7955e55087d51b7995fcfd4",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/ui",
-                    rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8",
+                    rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192",
                     dir: Some("ui_host_darwin"),
                 ),
                 authority: [Foreign],
@@ -25,10 +25,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_apple_darwin",
                 major: 0,
-                root: "sha256:583a1ba1585ad5cb39e3ebbec56573df713e6462213f35037d7ab4fd89b353ff",
+                root: "sha256:f7826b61c35a6ef0582a5aede32488d3e2b7746b28d52979b2da3e5254318201",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/ui",
-                    rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8",
+                    rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192",
                     dir: Some("ui_apple_darwin"),
                 ),
                 authority: [Foreign],
@@ -39,7 +39,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_core",
                 major: 0,
-                root: "sha256:3348c78a8df66ba339e4493a7314eaa009f62420789c86ac88c53f199302864f",
+                root: "sha256:7643f366fd69e3c2cb46e72f486f7c1c3e518a527b7fefe38adb3579c0c9e61a",
                 locator: Store,
                 authority: [],
             ),

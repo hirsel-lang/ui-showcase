@@ -4,15 +4,15 @@ pkg_v1.Lock(
         ("hirsel.ai/ui_apple_darwin@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:583a1ba1585ad5cb39e3ebbec56573df713e6462213f35037d7ab4fd89b353ff",
-                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8", dir: Some("ui_apple_darwin")),
+                root: "sha256:f7826b61c35a6ef0582a5aede32488d3e2b7746b28d52979b2da3e5254318201",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192", dir: Some("ui_apple_darwin")),
             ),
             edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_host_darwin@0", "std@1"],
         )),
         ("hirsel.ai/ui_core@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:3348c78a8df66ba339e4493a7314eaa009f62420789c86ac88c53f199302864f",
+                root: "sha256:7643f366fd69e3c2cb46e72f486f7c1c3e518a527b7fefe38adb3579c0c9e61a",
                 source: Via("hirsel.ai/ui_apple_darwin@0"),
             ),
             edges: ["hirsel.ai/ui_edit@0", "hirsel.ai/ui_text@0", "std@1"],
@@ -20,7 +20,7 @@ pkg_v1.Lock(
         ("hirsel.ai/ui_edit@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:7a7219cb70ba788a4e6ce90089a1d8239910e88da9f79d3485e35a8e2468ad20",
+                root: "sha256:8b83d26519aee6455ec32305429a32b9a6283eccb27aa1deed991d2ff9e0e81b",
                 source: Via("hirsel.ai/ui_core@0"),
             ),
             edges: ["hirsel.ai/ui_text@0", "std@1"],
@@ -28,39 +28,39 @@ pkg_v1.Lock(
         ("hirsel.ai/ui_host_darwin@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:b5d759d2925b83b9263d7b6cbfd6654ac634e41c2bde6ee3233b3fa1c0628be7",
-                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8", dir: Some("ui_host_darwin")),
+                root: "sha256:c8c95ba5550e7a847b5633d701a42937afe4caf5c7955e55087d51b7995fcfd4",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192", dir: Some("ui_host_darwin")),
             ),
             edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_text@0", "std@1"],
         )),
         ("hirsel.ai/ui_host_linux@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:a5256f3f01f014710954366fc17ede13b72d9f8cf2e08e805fcf51ddb25b88ac",
-                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8", dir: Some("ui_host_linux")),
+                root: "sha256:ae48ce46b0dfacfecce38a5d4075da048bd1df571d409851ee40131d57929e5b",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192", dir: Some("ui_host_linux")),
             ),
             edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_text@0", "std@1"],
         )),
         ("hirsel.ai/ui_host_web@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:569aec2bcfeb45ab08d8c2903796dd484e8ab3526ef2bc2ab5c6ea4dcd149a41",
-                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8", dir: Some("ui_host_web")),
+                root: "sha256:a5bffc0a0c85e09ba4dee05880970c7cd4f74d3ea18130ce186dc9b2ce80f8ce",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192", dir: Some("ui_host_web")),
             ),
             edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_text@0", "std@1"],
         )),
         ("hirsel.ai/ui_test@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:a0ad2c7ce21a56f0752707adfd84aa6d424efbbd7c27894dac1ed2647935b2b4",
-                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8", dir: Some("ui_test")),
+                root: "sha256:8346a0381835f6456b6119f0907641bd95a43e5c71ccb91f9c7e25baa70ba6bc",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192", dir: Some("ui_test")),
             ),
             edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_text@0", "std@1"],
         )),
         ("hirsel.ai/ui_text@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:5958897b64d960ce9e4e2363c5e1ce56a51e26a70cd35f73bb64fbfb2221dee4",
+                root: "sha256:b054ffa694006897803632b5bae85f11a93889670f814068ac7ace3438aa0507",
                 source: Via("hirsel.ai/ui_core@0"),
             ),
             edges: ["std@1"],
@@ -68,8 +68,8 @@ pkg_v1.Lock(
         ("hirsel.ai/ui_widgets@0", LockRow(
             kind: Published(
                 version: "0.1.0",
-                root: "sha256:d49337469c7ab56f4240e0a0750fbaee60e06f36a4a413a3e67ffad378f3bbae",
-                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "d29d82afa7859037cc1eddddb03bcc8bfafbe2c8", dir: Some("ui_widgets")),
+                root: "sha256:95c4a2a58b698d3c61a25d366f20bb77b49097bf7d33b02d4a3ac020e2d237f6",
+                source: Git(url: "https://github.com/hirsel-lang/ui", rev: "cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192", dir: Some("ui_widgets")),
             ),
             edges: ["hirsel.ai/ui_core@0", "hirsel.ai/ui_edit@0", "hirsel.ai/ui_text@0", "std@1"],
         )),

@@ -32,21 +32,6 @@ pub fn holding(
     )
 }
 
-// Several of them, known together by `key` and hung by their top right corner.
-pub fn at_right(
-    key: u64,
-    x: f32,
-    y: f32,
-    take child: ui_core.vnode.Element[play.Msg],
-) -> ui_core.vnode.Element[play.Msg] {
-    ui_core.vnode.overlay(
-        key,
-        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopRight, x, y),
-        [],
-        take child,
-    )
-}
-
 // A drawing whose unit square is `size` wide, its left edge at `x` and its ground at `y`.
 pub fn draw(
     id: u32,
@@ -74,6 +59,25 @@ pub fn words(
         ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
         [NoPointer],
         ui_core.vnode.text_v(take text, ops),
+    )
+}
+
+// The name of a window whose title is drawn, for those who have it read to them.
+pub fn heading(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    take name: String,
+) -> ui_core.vnode.Element[play.Msg] {
+    ui_core.vnode.overlay(
+        0,
+        ui_core.vnode.spec_inline(AnchorTopLeft, AnchorTopLeft, x, y),
+        [NoPointer],
+        ui_core.vnode.named(
+            ui_core.vnode.box_v([W(w), H(h), SemRole(RoleHeading)], none()),
+            take name,
+        ),
     )
 }
 

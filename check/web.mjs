@@ -174,22 +174,42 @@ try {
   let keep = null;
   for (let i = 0; i < 100 && !keep && !errors.length; i++) {
     await wait(100);
-    keep = await find('checkbox', 'Keep controls').catch(() => null);
+    keep = await find('button', 'Preferences').catch(() => null);
   }
-  expect('the preferences window opens', keep);
+  expect('the gallery opens', keep);
   [W, H] = await run('[innerWidth, innerHeight]');
-  await wait(300);
-  await shoot('web-1-office');
+  await run('window.draw = 0');
+  await wait(1500);
+  await shoot('web-0-gallery');
+  // Where the browser says one is: the address after the #, and the title.
+  const where = () => run('`${location.hash} ${document.title}`');
+  const arrives = async (at) => {
+    for (let i = 0; i < 40 && (await where()) !== at; i++) await wait(100);
+    expect(`that is ${at}`, (await where()) === at);
+    // The address changes as one sets off. Getting there takes a little longer.
+    await wait(1000);
+  };
+  const enter = async (name) => {
+    const pane = await find('button', name);
+    await click(pane.x, pane.y);
+    await arrives(`#${name.toLowerCase()} ${name} · Good Fences`);
+  };
+  const leave = async () => {
+    const back = await find('button', 'Back to the gallery');
+    await click(back.x, back.y);
+    await arrives(' Good Fences');
+  };
   const kept = await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "r", code: "KeyR", ctrlKey: true, bubbles: true, cancelable: true }))');
   expect('Ctrl+R is left to the browser', kept);
 
   if (part('terms')) {
-    const tab = await find('tab', 'Terms');
-    await click(tab.x, tab.y);
-    await wait(500);
+    // The Terms lie still once open, so there would be no later frame to draw for a picture.
+    await run('window.draw = 1');
+    await enter('Terms');
+    await wait(1500);
     const text = await find('textbox', 'Terms');
     // The middle of the title bar. Nothing is left there once the paper sags.
-    const bar = [W / 2, (await find('tab', 'Terms')).y];
+    const bar = [W / 2, (await find('heading', 'Terms')).y];
     const desk = await pixel(8, H - 8, 'web-t1-read');
     const paper = await pixel(...bar);
     const four = await find('button', 'Strike out clause 4');
@@ -207,7 +227,7 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...all });
     await send('Input.insertText', { text: 'The paper is pink. The window shall remain rectangular. This window is 520 points wide. All letters keep to their lines. There is one Agree button. No sheep may enter.' });
     await wait(4000);
-    const [r, g, b] = await pixel(W / 2, (await find('tab', 'Terms')).y, 'web-t3-pink');
+    const [r, g, b] = await pixel(W / 2, (await find('heading', 'Terms')).y, 'web-t3-pink');
     expect(`the paper turns as pink as they say: ${r},${g},${b}`, r > 200 && g < r - 40 && b > g);
 
     const agree = await find('button', 'Agree');
@@ -221,17 +241,25 @@ try {
     await wait(700);
     await shoot('web-t4-agreed');
     await download(copy, 'terms.png');
-    const general = await find('tab', 'General');
-    await click(general.x, general.y);
-    await wait(500);
+    await run('window.draw = 0');
+    await leave();
+
+    // Opened by its address, and left from there.
+    await send('Page.navigate', { url: 'about:blank' });
+    await send('Page.navigate', { url: `${url}#terms` });
+    let there = null;
+    for (let i = 0; i < 100 && !there; i++) {
+      await wait(100);
+      there = await find('button', 'Strike out clause 4').catch(() => null);
+    }
+    expect('its address opens it directly', there && (await where()) === '#terms Terms · Good Fences');
+    await run('window.draw = 0');
+    await leave();
   }
 
   if (part('inbox')) {
-    await run('window.draw = 0');
-    const tab = await find('tab', 'Inbox');
-    await click(tab.x, tab.y);
-    await wait(300);
-    const unread = async () => Number(((await find('tab', 'Inbox')).name.match(/[\d,]+/)?.[0] ?? '0').replace(/,/g, ''));
+    await enter('Inbox');
+    const unread = async () => Number(((await find('heading', 'Inbox')).name.match(/[\d,]+/)?.[0] ?? '0').replace(/,/g, ''));
     const mark = await find('button', 'Mark all as read');
     await click(mark.x, mark.y);
     const all = await find('button', 'Show all');
@@ -271,14 +299,19 @@ try {
     await shoot('web-i3-letter');
     expect('then everyone writes', reply && (await unread()) === 1);
     await download(await find('button', 'Send the picture'), 'inbox.png');
-    const general = await find('tab', 'General');
-    await click(general.x, general.y);
-    await wait(500);
-    await run('window.draw = 1');
+    await leave();
   }
 
+  // The browser's own way back and forth.
+  await enter('Preferences');
+  await run('history.back()');
+  await arrives(' Good Fences');
+  await run('history.forward()');
+  await arrives('#preferences Preferences · Good Fences');
+  keep = await find('checkbox', 'Keep controls');
+  await shoot('web-1-office');
+
   const before = await find('slider', 'Time');
-  await run('window.draw = 0');
   await click(keep.x, keep.y);
   await wait(4500);
   const day = await sky('web-2-out');

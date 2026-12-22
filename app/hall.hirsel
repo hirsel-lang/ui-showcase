@@ -1,0 +1,463 @@
+// The gallery: three windows at work, edge to edge, each the way into its own showcase.
+
+pub type Hall {
+    // The hill in the first one, once there has been a frame to fit it to.
+    hill: List[play.State],
+    terms: terms.Terms,
+    terms_t: f32,
+    // How much of the strikes' round is done.
+    struck: u64,
+    heap: pile.Pile,
+    heap_t: f32,
+    poured: u32,
+    wave: f32,
+    // How much of the visitor's attention each has.
+    lit: List[f32],
+}
+
+// On the way into a showcase, or back out of it.
+pub type Passage {
+    page: play.Page,
+    t: f32,
+    back: bool,
+    // It was set off with the keyboard in use.
+    keys: bool,
+}
+
+// The strip along the top, for the name and the panel.
+pub const BAR: f32 = 62.0
+
+pub const COUNT: u64 = 3
+
+// A pane growing to the window or shrinking back, and its colour going from the showcase.
+pub const GROW: f32 = 0.38
+
+pub const FADE: f32 = 0.3
+
+const COPY: String =
+    "Strike out any clause and it no longer applies.\nThe window shall remain rectangular.\nAll letters keep to their lines.\nThe paper is white and the ink is black.\nNo sheep may enter this agreement."
+
+const GRAINS: u32 = 6000
+
+const POUR: f32 = 5.0
+
+const HOLD: f32 = 7.0
+
+pub fn hall_new() -> Hall {
+    let mut t = terms.terms_new(COPY, 42.0f32)
+    t.least = 6.0f32
+    let mut heap = pile.pile_new(GRAINS, 400000)
+    pile.dress(mut heap, false)
+    Hall(
+        hill: list.new(),
+        terms: take t,
+        terms_t: 0.0f32,
+        struck: 0,
+        heap: take heap,
+        heap_t: 0.0f32,
+        poured: 0,
+        wave: 0.0f32,
+        lit: [0.0f32, 0.0f32, 0.0f32],
+    )
+}
+
+pub fn page_of(i: u64) -> play.Page noalloc {
+    if i == 0 {
+        Preferences
+    } else if i == 1 {
+        Terms
+    } else {
+        Inbox
+    }
+}
+
+pub fn key_of(page: play.Page) -> u64 noalloc {
+    match page {
+        Gallery => play.KEY_BACK,
+        Preferences => play.KEY_PREFERENCES,
+        Terms => play.KEY_TERMS,
+        Inbox => play.KEY_INBOX,
+    }
+}
+
+// ---- where they hang ----------------------------------------------------------
+
+// Side by side, or one above the other in a tall window.
+pub fn abreast(w: f32, h: f32) -> bool noalloc {
+    !num.lt(w, 900.0f32) || num.gt(w, h * 1.3f32)
+}
+
+const EVEN: f32 = 0.33333334
+
+const WIDE: f32 = 0.42
+
+pub const NARROW: f32 = 0.29
+
+pub fn pane(lit: List[f32], i: u64, w: f32, h: f32) -> ui_core.geom.Rect noalloc {
+    let room = h - BAR
+    if !abreast(w, h) {
+        let each = room / 3.0f32
+        return ui_core.geom.rect(0.0f32, BAR + each * num.of_u64(i), w, each)
+    }
+    let mut x = 0.0f32
+    let mut own = 0.0f32
+    for k in 0 .. COUNT {
+        let mut share = EVEN
+        for j in 0 .. COUNT {
+            share += if j == k {
+                lit[j] * (WIDE - EVEN)
+            } else {
+                lit[j] * (NARROW - EVEN)
+            }
+        }
+        if k < i {
+            x += share * w
+        } else if k == i {
+            own = share * w
+        }
+    }
+    ui_core.geom.rect(x, BAR, own, room)
+}
+
+// The size of what a pane looks on to. It is as wide as the pane can get, so a wider pane only
+// shows more of it.
+pub fn view_of(w: f32, h: f32) -> (f32, f32) noalloc {
+    if abreast(w, h) {
+        (float.round(w * WIDE), h - BAR)
+    } else {
+        (w, float.round((h - BAR) / 3.0f32))
+    }
+}
+
+// What the words over it take.
+pub fn words_high(w: f32, h: f32) -> f32 noalloc {
+    if abreast(w, h) {
+        172.0f32
+    } else {
+        98.0f32
+    }
+}
+
+// How wide the paper's window is: never wider than the pane.
+pub fn paper_wide(w: f32, h: f32) -> f32 noalloc {
+    if abreast(w, h) {
+        float.round(num.lo(w * NARROW, 460.0f32)) - 16.0f32
+    } else {
+        num.lo(w, 520.0f32) - 16.0f32
+    }
+}
+
+// How far a pane on its way has grown.
+pub fn grown(p: Passage) -> f32 noalloc {
+    if p.back {
+        1.0f32 - num.smooth(FADE, FADE + GROW, p.t)
+    } else {
+        num.smooth(0.0f32, GROW, p.t)
+    }
+}
+
+// How much of the showcase its pane's colour still covers.
+pub fn veil(p: Passage) -> f32 noalloc {
+    if p.back {
+        num.smooth(0.0f32, FADE, p.t)
+    } else {
+        1.0f32 - num.smooth(GROW, GROW + FADE, p.t)
+    }
+}
+
+// ---- going in and coming back -------------------------------------------------
+
+pub fn visit(mut st: play.State, page: play.Page) {
+    if page == st.page || option.is_some(st.passage) || st.next {
+        return
+    }
+    if st.page == Preferences && option.is_some(st.field.next) {
+        list.push(mut st.asks, ShutNext)
+    }
+    st.sent = ""
+    if st.still || (page != Gallery && st.page != Gallery) {
+        st.page = page
+    } else if page == Gallery {
+        st.passage = Some(Passage(page: st.page, t: 0.0f32, back: true, keys: false))
+    } else {
+        st.passage = Some(Passage(page: page, t: 0.0f32, back: false, keys: false))
+    }
+}
+
+// There from the first frame on.
+pub fn start_at(mut st: play.State, page: play.Page) {
+    st.page = page
+    st.was = page
+}
+
+// Where the visitor will be once nothing moves.
+pub fn bound_for(st: play.State) -> play.Page noalloc {
+    match st.passage {
+        Some(p) => if p.back {
+            Gallery
+        } else {
+            p.page
+        },
+        None => st.page,
+    }
+}
+
+// Moves a passage on. The keyboard's focus goes along: what it was on is gone.
+pub fn pass(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg], gone: f32) -> bool {
+    if st.refocus != 0 {
+        // A pane takes it only once it is back in its place.
+        if ui_core.root.focus_key(mut rr, st.refocus) || option.is_none(st.passage) {
+            st.refocus = 0
+        }
+    }
+    let mut keys = ui_core.root.focused_by_keyboard(rr)
+    if let Some(mut p) = st.passage {
+        // What was in focus goes as soon as this starts, so it has to be asked now.
+        if float.eq(p.t, 0.0f32) {
+            p.keys = keys
+        }
+        keys = p.keys
+        p.t += gone
+        let half = if p.back {
+            FADE
+        } else {
+            GROW
+        }
+        if !num.lt(p.t, half) {
+            st.page = if p.back {
+                Gallery
+            } else {
+                p.page
+            }
+        }
+        st.passage = if num.lt(p.t, GROW + FADE) {
+            Some(p)
+        } else {
+            None
+        }
+    }
+    if st.page != st.was {
+        if keys {
+            st.refocus = if st.page == Gallery {
+                key_of(st.was)
+            } else {
+                play.KEY_BACK
+            }
+        }
+        st.was = st.page
+        st.left_over = 0.0f32
+    }
+    option.is_some(st.passage) || st.refocus != 0
+}
+
+// ---- the three at work --------------------------------------------------------
+
+// Who has room to graze there.
+fn fits(kind: u64, all: bool) -> bool noalloc {
+    kind == flock.TIME
+        || kind == flock.GRAVITY
+        || kind == flock.LEGS
+        || kind == flock.OK
+        || (all && (kind == flock.DYE || kind == flock.WOOL))
+}
+
+fn meadow(st: play.State, w: f32, h: f32) -> play.State {
+    let mut m = play.state_new(w, h, clone(st.land), st.fonts)
+    m.hung = true
+    m.page = Preferences
+    m.phase = Roaming
+    m.open = 1.0f32
+    flock.resize_bare(mut m.field, w, h)
+    let all = num.gt(h, 420.0f32)
+    if !all {
+        // Later, with the sun clear of the words.
+        m.look.hour = 16.6f32
+    }
+    let top = m.field.top + 46.0f32
+    for k in 0 .. flock.COUNT {
+        m.peek[k] = 1.0f32
+        if !fits(k, all) {
+            continue
+        }
+        let v = (num.of_u64((k * 3 + 1) % 8) + 0.5f32) / 8.0f32
+        let half = m.field.critters[k].w * 0.5f32
+        m.field.critters[k].mode = Loose
+        m.field.critters[k].x = num.lerp(half + 8.0f32, w - half - 8.0f32, num.pick(k, 611))
+        m.field.critters[k].y = num.lerp(top, h - 16.0f32, v)
+        m.field.critters[k].left = k % 2 == 0
+    }
+    m.field.dog.x = w * 0.5f32
+    m.field.dog.y = h - 30.0f32
+    m
+}
+
+fn herd(mut m: play.State, mouse: Option[(f32, f32)], ticks: u64) {
+    let (w, h) = (m.field.w, m.field.h)
+    for _ in 0 .. ticks {
+        m.t += flock.STEP
+        m.sim_t += flock.STEP
+        let (x, y) = match mouse {
+            Some(at) => at,
+            None => (
+                w * (0.5f32 + 0.40f32 * num.sin(m.sim_t * 0.55f32)),
+                num.lerp(m.field.top, h, 0.55f32 + 0.35f32 * num.sin(m.sim_t * 0.83f32)),
+            ),
+        }
+        flock.point_dog(mut m.field, x, y)
+        let about = play.weather(m.look)
+        flock.step(mut m.field, about, about)
+        list.clear(mut m.field.events)
+    }
+}
+
+// When each clause goes, and when it is back in force.
+fn turn_of(i: u64) -> Option[(f32, u64)] noalloc {
+    if i == 0 {
+        Some((1.6f32, 1u64))
+    } else if i == 1 {
+        Some((4.4f32, 2u64))
+    } else if i == 2 {
+        Some((7.4f32, 3u64))
+    } else if i == 3 {
+        Some((10.2f32, 2u64))
+    } else if i == 4 {
+        Some((10.5f32, 1u64))
+    } else if i == 5 {
+        Some((10.8f32, 3u64))
+    } else {
+        None
+    }
+}
+
+fn amend(mut a: Hall, dt: f32) {
+    a.terms_t += dt
+    while let Some((at, clause)) = turn_of(a.struck) {
+        if num.lt(a.terms_t, at) {
+            break
+        }
+        terms.update(mut a.terms, Clause(clause))
+        a.struck += 1
+    }
+    if num.gt(a.terms_t, 13.0f32) {
+        a.terms_t = 0.0f32
+        a.struck = 0
+    }
+    list.clear(mut a.terms.heard)
+}
+
+fn heap_up(mut a: Hall, w: f32, h: f32, dt: f32) {
+    a.heap_t += dt
+    if a.poured < GRAINS {
+        let u = num.unit(a.heap_t / POUR)
+        let goal = num.whole(num.of_u32(GRAINS) * u * num.lerp(u, 1.0f32, u))
+        while a.poured < goal {
+            let id = a.poured
+            a.poured += 1
+            let j = num.hash(id, 2, 862)
+            pile.throw(
+                mut a.heap,
+                id,
+                num.hash(id, 1, 861) * w,
+                -4.0f32 - 26.0f32 * j,
+                (num.hash(id, 3, 863) - 0.5f32) * 120.0f32,
+                80.0f32 + 260.0f32 * j,
+            )
+        }
+    } else if num.gt(a.heap_t, HOLD) {
+        a.wave += (160.0f32 + 700.0f32 * (a.heap_t - HOLD)) * dt
+        pile.lift(mut a.heap, w * 0.5f32, h, a.wave)
+        if a.heap.settled == 0 && list.len(a.heap.air) == 0 {
+            a.heap_t = -0.8f32
+            a.poured = 0
+            a.wave = 0.0f32
+        }
+    }
+    pile.step(mut a.heap, dt)
+}
+
+pub fn advance(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg]) -> bool {
+    let (w, h) = (rr.viewport.w, rr.viewport.h)
+    let (vw, vh) = view_of(w, h)
+    let dress = list.is_empty(st.hall.hill)
+        || !float.eq(st.hall.hill[0].field.w, vw)
+        || !float.eq(st.hall.hill[0].field.h, vh)
+    if dress {
+        let m = meadow(st, vw, vh)
+        st.hall.hill = [take m]
+    }
+
+    let on = if ui_core.root.focused_by_keyboard(rr) {
+        ui_core.root.focused_key(rr)
+    } else {
+        0u64
+    }
+    let mut at: Option[(f32, f32)] = None
+    let mut any = dress
+    let mut lit = clone(st.hall.lit)
+    for i in 0 .. COUNT {
+        let r = pane(st.hall.lit, i, w, h)
+        let x = rr.mouse_pos.x - r.x
+        let y = rr.mouse_pos.y - r.y
+        let over = rr.mouse_inside
+            && !num.lt(x, 0.0f32)
+            && num.lt(x, r.w)
+            && !num.lt(y, 0.0f32)
+            && num.lt(y, r.h)
+        if over && i == 0 {
+            at = Some((x + (vw - r.w) * 0.5f32, y))
+        }
+        let goal = if on == key_of(page_of(i)) || (over && on == 0) {
+            1.0f32
+        } else {
+            0.0f32
+        }
+        let off = goal - lit[i]
+        if st.still || !num.gt(float.abs(off), 0.002f32) {
+            lit[i] = goal
+        } else {
+            // All three go at one pace, so together they always fill the window.
+            lit[i] += off * 0.13f32
+            any = true
+        }
+    }
+    st.hall.lit = take lit
+
+    let mut ticks = 0u64
+    while !num.lt(st.left_over, flock.STEP) {
+        st.left_over -= flock.STEP
+        ticks += 1
+    }
+    let high = words_high(w, h)
+    terms.begin(
+        mut st.hall.terms,
+        mut rr.fonts,
+        st.fonts.regular,
+        paper_wide(w, h),
+        vh - high,
+        st.still,
+    )
+    pile.fit(mut st.hall.heap, mut rr.images, vw, vh - high, rr.scale_factor)
+    if st.still {
+        if st.hall.poured < GRAINS {
+            let mut ids: List[u32] = list.with_capacity(int.widen(GRAINS))
+            for id in st.hall.poured .. GRAINS {
+                list.push(mut ids, id)
+            }
+            st.hall.poured = GRAINS
+            pile.lay(mut st.hall.heap, ids)
+            any = true
+        }
+    } else {
+        herd(mut st.hall.hill[0], at, ticks)
+        let dt = flock.STEP * num.of_u64(ticks)
+        if ticks > 0 {
+            amend(mut st.hall, dt)
+            heap_up(mut st.hall, vw, vh - high, dt)
+        }
+        any = true
+    }
+    let back = ui_core.geom.hex(gallery.VERMILION)
+    let _ = terms.run(mut st.hall.terms, mut rr.fonts, st.fonts.regular, back, ticks, flock.STEP)
+    pile.paint(mut st.hall.heap, mut rr.images)
+    any || st.dials.open
+}

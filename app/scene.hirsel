@@ -67,6 +67,11 @@ fn ground(
                 0u64
             } else {
                 1u64
+            }
+            + if st.hung {
+                2u64
+            } else {
+                0u64
             },
         ui_core.reuse.of((w, h, fill_color, line_color)),
         fn(mut held: ui_core.reuse.Regions) -> ui_core.vnode.Element[play.Msg] {
@@ -458,11 +463,6 @@ fn window(
                     },
                     [FontSize(15.0), FontId(fo.semi), TextColor(pal.ink), SemRole(RoleHeading)],
                 ),
-                if st.phase == Office {
-                    contract.tabs(st, pal.ink)
-                } else {
-                    ui_core.vnode.empty()
-                },
             ],
         ),
     )
@@ -1606,6 +1606,24 @@ fn hill(
     }
 }
 
+// Only the hill and who is on it.
+pub fn meadow(
+    mut kids: List[ui_core.vnode.Element[play.Msg]],
+    st: play.State,
+    mut held: ui_core.reuse.Regions,
+) {
+    let pal = palette.at(st.look.hour, st.look.dye)
+    // No clouds: they would strike the words out.
+    sky(mut kids, st, pal)
+    hill(mut kids, st, pal, mut held)
+    for k in 0 .. flock.COUNT {
+        if st.field.critters[k].mode != Home {
+            list.push(mut kids, critter(st, k))
+        }
+    }
+    dog(mut kids, st, pal)
+}
+
 pub fn picture(
     st: play.State,
     mut held: ui_core.reuse.Regions,
@@ -1616,10 +1634,12 @@ pub fn picture(
     let pal = palette.at(st.look.hour, st.look.dye)
     let th = palette.theme(pal, st.fonts.regular)
     let mut kids: List[ui_core.vnode.Element[play.Msg]] = list.new()
-    let plain = !num.gt(st.open, 0.001f32)
-    if st.tab == Terms && !st.next {
+    let plain = !num.gt(st.open, 0.001f32) || st.page != Preferences
+    if st.page == Gallery {
+        gallery.picture(mut kids, st, mut held, mut reg)
+    } else if st.page == Terms {
         contract.picture(mut kids, st, st.terms, pal, mut reg, false)
-    } else if st.tab == Inbox && !st.next {
+    } else if st.page == Inbox {
         mailbox.picture(mut kids, st, st.inbox, pal)
     } else {
         if !plain {
@@ -1674,9 +1694,18 @@ pub fn picture(
             nerves(mut kids, st, pal)
         }
     }
+    if let Some(p) = st.passage {
+        if st.page != Gallery {
+            let shade = parts.tint(gallery.wall(p.page), hall.veil(p))
+            list.push(mut kids, parts.at(0.0f32, 0.0f32, [W(w), H(h), Bg(shade)]))
+        }
+    }
     if !st.next {
+        if st.page != Gallery {
+            list.push(mut kids, gallery.way_back(st, pal))
+        }
         list.push(mut kids, panel.corner(st, pal, th))
-        if st.can.sound && !(st.field.pen.below && st.phase == Office) {
+        if st.can.sound && !(st.field.pen.below && st.page == Preferences && st.phase == Office) {
             list.push(mut kids, panel.sound(st, pal))
         }
     }

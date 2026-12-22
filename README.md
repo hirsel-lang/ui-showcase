@@ -1,16 +1,20 @@
 # Good Fences
 
+**Three windows that will not behave.** All three are at work in the gallery. Point at one and it takes more of the room, click it and it takes all of it.
+
+![The gallery: controls grazing on a hill, a sagging window with its letters fallen off, and a heap of messages, side by side](docs/gallery.png)
+
 **The controls got out.** A dull Preferences window, until you untick "Keep controls inside this window". Then its sliders, switches and buttons grow wool and legs and run for the hills. Your pointer is the sheepdog.
 
 ![Controls loose on an engraved hill, half of them back in the window](docs/hill.png)
 
 ![Two windows, day in one and night in the other, with controls in both](docs/next.png)
 
-**The Terms are binding.** The window's second tab is an agreement about the window itself. Strike out "The window shall remain rectangular" and it sags.
+**The Terms are binding.** An agreement about the window it is in. Strike out "The window shall remain rectangular" and it sags.
 
 ![The Terms: on the left the window sags and its letters fall, on the right it is pink, has 14 Agree buttons, and a sheep is eating it](docs/terms.png)
 
-**The Inbox is full.** The third tab shows nine of 100,000 messages, until you ask for all of them. They pour out and bury the window, the button that marks them as read included.
+**The Inbox is full.** It shows nine of 100,000 messages, until you ask for all of them. They pour out and bury the window, the button that marks them as read included.
 
 ![A mountain of messages in coloured layers over the Inbox, dug open down to the Mark all as read button](docs/inbox.png)
 
@@ -18,7 +22,9 @@ One [Hirsel](https://hirsel.ai) app, drawn by [Hirsel UI](https://github.com/hir
 
 ## Play
 
-### General
+**← Gallery**, or Escape, goes back from any of them, and each stays as you left it. On the web they have addresses of their own: `#preferences`, `#terms` and `#inbox`.
+
+### Preferences
 
 - Untick the box. Move the pointer behind a control and push it to the red gate. Or pick one up by its wool and carry it.
 - They still work out there. Change **Wind**, **Gravity**, **Legs**, **Dye** or **Wool** and look at the hill. Drag the sun, or **Time** once it's home.
@@ -51,7 +57,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `7bc19403b45d` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a `hirsel` compiler built from Hirsel's `main`. `b2ccb6d6c30e` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
@@ -78,23 +84,23 @@ Open http://localhost:8080. A phone gets one window; everything else is the same
 hirsel build hosts/macos --release -o dist/good-fences && ./dist/good-fences
 ```
 
-This passes `hirsel check` but does not build yet: no released compiler can put Hirsel UI's native macOS archive into a program so far. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
+This passes `hirsel check` but has not been built on a Mac yet. Hirsel UI's own apps do build there at this commit. If `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor` on Linux, copy the store over and add `--frozen --package-store DIR`. The [state of each target](https://github.com/hirsel-lang/ui/blob/feat/retained-interactions/README.md#commands) is in Hirsel UI's README.
 
 ## Check it
 
 | Command | What it does |
 | --- | --- |
-| `hirsel test check --all --grant Fs` | Plays whole rounds at desk and phone size through the real UI root: lets everything out, herds all eight home, drags the time to midnight, looks at the pixels of the sky and presses OK. Another carries a control into the next field and shuts the window on it. For the Terms, one reads sentences and compares what they are taken to mean, and one strikes clauses, undoes them and lets the sheep finish the lot. For the Inbox, one pours all 100,000, changes the window's shape under them, digs to the button and accounts for every message. Passes on Linux. The whole rounds also pass on an Apple Silicon Mac; none of this needs a window. |
-| `hirsel build check --release -o dist/fence-check && mkdir -p out && dist/fence-check` | Writes pictures of a round to `out/`. Add `tall` for a phone, `terms` for the Terms, `inbox` for the Inbox, `next` for the two windows, or `sounds` for every sound as a WAV file. |
-| `CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 out/web` | Plays it in a real browser with a real pointer: the Terms struck, rewritten, signed and kept, the Inbox emptied, then a round, into a second window and back, all eight home, the picture made. `PART=terms`, `PART=inbox`, `PART=next` or `PART=round` plays one part, and `SIZE=390x844` is a phone. |
+| `hirsel test check --all --grant Fs` | Plays whole rounds at desk and phone size through the real UI root: lets everything out, herds all eight home, drags the time to midnight, looks at the pixels of the sky and presses OK. Another carries a control into the next field and shuts the window on it. One goes in and out of all three by keyboard alone. For the Terms, one reads sentences and compares what they are taken to mean, and one strikes clauses, undoes them and lets the sheep finish the lot. For the Inbox, one pours all 100,000, changes the window's shape under them, digs to the button and accounts for every message. Passes on Linux. The whole rounds also pass on an Apple Silicon Mac; none of this needs a window. |
+| `hirsel build check --release -o dist/fence-check && mkdir -p out && dist/fence-check` | Writes pictures of a round to `out/`. Add `tall` for a phone, `gallery` for the gallery, `terms` for the Terms, `inbox` for the Inbox, `next` for the two windows, or `sounds` for every sound as a WAV file. |
+| `CHROME=/path/to/chrome node check/web.mjs http://localhost:8080 out/web` | Plays it in a real browser with a real pointer: into each from the gallery and back, by the browser's own Back too, the Terms struck, rewritten, signed and kept, the Inbox emptied, then a round, into a second window and back, all eight home, the picture made. `PART=terms`, `PART=inbox`, `PART=next` or `PART=round` plays one part, and `SIZE=390x844` is a phone. |
 
 ## Inside
 
 | Path | |
 | --- | --- |
-| `app/` | All of the app: the flock, the hill, the drawings, the window, the Terms, the Inbox and the Stats panel. It has no access to anything outside itself. |
+| `app/` | All of the app: the gallery, the flock, the hill, the drawings, the window, the Terms, the Inbox and the Stats panel. It has no access to anything outside itself. |
 | `hosts/` | The three small programs that put it in windows or on a page, play its sounds and keep its pictures. |
 
-Hirsel UI comes from GitHub as ordinary packages, all from one commit, `d29d82afa7859037cc1eddddb03bcc8bfafbe2c8`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
+Hirsel UI comes from GitHub as ordinary packages, all from one commit, `cdbf4ca32a1ef7cf1136d7f9a32ad41109bdc192`, on the branch **`feat/retained-interactions`**, not `main`. The `hirsel.hdata` files fix that commit and the hash of every package, so a clone always gets what was tested. To move to a newer commit, change both in every `hirsel.hdata`, run `hirsel lock .`, then the checks.
 
 The look and some of the drawings come from Hirsel's own site and brand (MIT, © 2026 Samuel Galanakis). The typeface is [Geist](assets/fonts/OFL.txt), under the SIL Open Font License.
