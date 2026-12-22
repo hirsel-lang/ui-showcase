@@ -1,0 +1,34 @@
+pkg_v1.Package(
+    name: "local/fence_check",
+    version: "0.1.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("main.hirsel", "main"),
+        ("drive.hirsel", "drive"),
+    ],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("ui_core", Path(package: "local/ui_core", major: 0, path: "../vendor/ui/ui_core", authority: [])),
+        ("ui_text", Path(package: "local/ui_text", major: 0, path: "../vendor/ui/ui_text", authority: [])),
+        ("ui_test", Path(package: "local/ui_test", major: 0, path: "../vendor/ui/ui_test", authority: [])),
+        ("good_fences", Path(package: "local/good_fences", major: 0, path: "../app", authority: [])),
+    ],
+    program: Some(Program(
+        grants: Some([
+            Stdout,
+            Dir("out"),
+            ReadOnlyDir("assets/fonts"),
+            Clock,
+        ]),
+    )),
+    tests: Some(Tests(
+        sources: [("tests.hirsel", "tests")],
+        root_limit: Some(536870912),
+        grants: [ReadOnlyDir("assets/fonts")],
+        runs: [],
+    )),
+    build: Some(Build(
+        root_limit: Some(536870912),
+    )),
+)

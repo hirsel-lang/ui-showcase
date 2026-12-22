@@ -1,0 +1,67 @@
+// What a window host needs: make it, hand it signals, bring it up to date, show it.
+
+pub const TITLE: String = "Good Fences"
+
+pub const W: f32 = 1240.0
+
+pub const H: f32 = 800.0
+
+pub fn open(
+    mut rr: ui_core.root.RenderRoot[play.Msg],
+    take regular: Bytes,
+    take semi: Bytes,
+    take black: Bytes,
+) -> play.State {
+    let a = face(mut rr, take regular)
+    let b = face(mut rr, take semi)
+    let c = face(mut rr, take black)
+    open_with(mut rr, play.Fonts(regular: a, semi: b, black: c))
+}
+
+pub fn open_with(mut rr: ui_core.root.RenderRoot[play.Msg], fonts: play.Fonts) -> play.State {
+    art.register(mut rr.fonts.outlines)
+    let hill = land.land_new(mut rr.fonts.outlines)
+    let w = rr.viewport.w
+    let h = rr.viewport.h
+    let mut st = play.state_new(w, h, take hill, fonts)
+    st.now = rr.now
+    st
+}
+
+fn face(mut rr: ui_core.root.RenderRoot[play.Msg], take raw: Bytes) -> u32 {
+    match ui_text.text.register_ttf(mut rr.fonts, take raw) {
+        Ok(id) => id,
+        Error(_) => 0,
+    }
+}
+
+// One turn of a window's loop once its events are in: brings the app up to the root's time
+// and, when anything may look different, gives the root a new view. True while there is more
+// to come without any input.
+pub fn turn(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg], touched: bool) -> bool {
+    let resized = !float.eq(rr.viewport.w, st.field.w) || !float.eq(rr.viewport.h, st.field.h)
+    let due = rr.view_due
+    let moving = play.advance(mut st, mut rr)
+    if moving || touched || resized || due {
+        let v = picture(st, mut rr)
+        ui_core.root.reset_stats(mut rr)
+        ui_core.root.set_view(mut rr, take v)
+        // The panel counts the frames the display can show, so every turn draws one.
+        if st.dials.open {
+            rr.needs_redraw = true
+        }
+    }
+    moving
+}
+
+pub fn picture(
+    st: play.State,
+    mut rr: ui_core.root.RenderRoot[play.Msg],
+) -> ui_core.vnode.Element[play.Msg] {
+    let pal = palette.at(st.hour, st.dye)
+    let _ = ui_core.root.set_focus_look(
+        mut rr,
+        ui_widgets.theme.focus_look(palette.theme(pal, st.fonts.regular)),
+    )
+    scene.picture(st, mut rr.tree.regions)
+}

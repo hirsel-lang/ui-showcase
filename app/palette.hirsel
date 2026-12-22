@@ -1,0 +1,111 @@
+// The Atlas colours by day and by night, mixed by the hour.
+
+pub type Palette: codec {
+    night: f32,
+    sky_top: ui_core.geom.Color,
+    sky_low: ui_core.geom.Color,
+    far: ui_core.geom.Color,
+    near: ui_core.geom.Color,
+    ink: ui_core.geom.Color,
+    body: ui_core.geom.Color,
+    mute: ui_core.geom.Color,
+    ridge: ui_core.geom.Color,
+    contour: ui_core.geom.Color,
+    pine: ui_core.geom.Color,
+    card: ui_core.geom.Color,
+    rule: ui_core.geom.Color,
+    sun: ui_core.geom.Color,
+    dye: ui_core.geom.Color,
+}
+
+pub const DYES: u32 = 4
+
+pub fn mix(a: ui_core.geom.Color, b: ui_core.geom.Color, t: f32) -> ui_core.geom.Color noalloc {
+    ui_core.geom.rgba(
+        num.lerp(a.r, b.r, t),
+        num.lerp(a.g, b.g, t),
+        num.lerp(a.b, b.b, t),
+        num.lerp(a.a, b.a, t),
+    )
+}
+
+fn two(day: u32, night: u32, t: f32) -> ui_core.geom.Color noalloc {
+    mix(ui_core.geom.hex(day), ui_core.geom.hex(night), t)
+}
+
+// 0 in daylight, 1 at night, with an hour and a half of dusk either side.
+pub fn night_of(hour: f32) -> f32 noalloc {
+    num.hi(num.smooth(6.6, 4.9, hour), num.smooth(18.4, 20.4, hour))
+}
+
+pub fn dusk_of(hour: f32) -> f32 noalloc {
+    let a = 1.0f32 - num.unit(float.abs(hour - 6.3f32) / 1.7f32)
+    let b = 1.0f32 - num.unit(float.abs(hour - 18.6f32) / 1.9f32)
+    num.hi(a, b)
+}
+
+pub fn dye(which: u32, night: f32) -> ui_core.geom.Color noalloc {
+    if which == 1 {
+        two(0x184D40, 0xA9D8C6, night)
+    } else if which == 2 {
+        two(0x3E6074, 0xAACAE3, night)
+    } else if which == 3 {
+        two(0x885B0B, 0xE8C26A, night)
+    } else {
+        two(0xDC4026, 0xFF6446, night)
+    }
+}
+
+pub fn at(hour: f32, which_dye: u32) -> Palette noalloc {
+    let n = night_of(hour)
+    let k = dusk_of(hour)
+    let warm = ui_core.geom.hex(0xF2C9A8)
+    Palette(
+        night: n,
+        sky_top: mix(two(0xF8F6EF, 0x0E1917, n), warm, k * 0.18f32),
+        sky_low: mix(two(0xF4F1E7, 0x1B2E29, n), warm, k * 0.62f32),
+        far: mix(two(0xF6F4EB, 0x182723, n), warm, k * 0.22f32),
+        near: mix(two(0xF8F6EF, 0x14211E, n), warm, k * 0.08f32),
+        ink: two(0x192522, 0xF3F1E7, n),
+        body: two(0x34403B, 0xDCE1D8, n),
+        mute: two(0x536059, 0xAFBEB5, n),
+        ridge: two(0x304B44, 0x9DB8AE, n),
+        contour: two(0x5E736B, 0x5F7D72, n),
+        pine: two(0x2B4740, 0x0A1412, n),
+        card: two(0xFFFEF9, 0x1E302B, n),
+        rule: two(0xC9CDC2, 0x3C544C, n),
+        sun: two(0xD74A31, 0xEC664D, n),
+        dye: dye(which_dye, n),
+    )
+}
+
+// The library's theme in these colours, for its own widgets.
+pub fn theme(p: Palette, font: u32) -> ui_widgets.theme.Theme noalloc {
+    let base = if float.gt(p.night, 0.5f32) {
+        ui_widgets.theme.theme_dark()
+    } else {
+        ui_widgets.theme.theme_light()
+    }
+    take base with {
+        bg: p.near,
+        surface: p.card,
+        surface_alt: mix(p.card, p.rule, 0.35),
+        surface_raised: mix(p.card, p.rule, 0.8),
+        surface_lifted: p.card,
+        border: mix(p.rule, p.ink, 0.35),
+        border_focus: p.dye,
+        text: p.ink,
+        text_muted: p.mute,
+        text_inverse: p.card,
+        accent: p.dye,
+        accent_hover: mix(p.dye, p.ink, 0.15),
+        on_accent: p.card,
+        hover: mix(p.card, p.rule, 0.4),
+        pressed: mix(p.card, p.rule, 0.8),
+        radius_sm: 3.0f32,
+        radius_md: 3.0f32,
+        radius_lg: 3.0f32,
+        font_ui: font,
+        font_mono: font,
+    }
+}

@@ -1,0 +1,527 @@
+// The drawings. Everything on the hill is a filled outline registered once with the text
+// renderer and drawn as an icon, so it is sharp at any scale and takes its colour each frame.
+// Icon space is one unit square with y up and the ground at 0.
+
+pub const RAM: u32 = 2000
+
+pub const RAM_SADDLE: u32 = 2001
+
+pub const RAM_L: u32 = 2002
+
+pub const RAM_SADDLE_L: u32 = 2003
+
+pub const DOG: u32 = 2010
+
+pub const DOG_L: u32 = 2011
+
+pub const DOG_BIB: u32 = 2012
+
+pub const DOG_BIB_L: u32 = 2013
+
+pub const DOG_SCARF: u32 = 2014
+
+pub const DOG_SCARF_L: u32 = 2015
+
+pub const POST: u32 = 2020
+
+pub const GATE: u32 = 2023
+
+pub const MOON: u32 = 2024
+
+pub const CLOUD: u32 = 2025
+
+// Twelve steps of a walk to the right, then the same to the left, then hanging in the air.
+pub const LEG: u32 = 2100
+
+pub const LEG_STEPS: u32 = 12
+
+pub const LEG_STAND: u32 = 2190
+
+pub const LEG_TUCK: u32 = 2191
+
+// Trees and grass: `kind * LEANS + lean`.
+pub const TREE: u32 = 2200
+
+pub const TREES: u32 = 5
+
+pub const GRASS: u32 = 2300
+
+pub const GRASSES: u32 = 4
+
+pub const LEANS: u32 = 9
+
+pub const LAND: u32 = 3000
+
+pub type Curve = ui_text.outline.QuadCurve
+
+fn q(x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> ui_text.outline.QuadCurve noalloc {
+    ui_text.outline.QuadCurve(p0x: x0, p0y: y0, p1x: x1, p1y: y1, p2x: x2, p2y: y2)
+}
+
+fn flip_curve(c: ui_text.outline.QuadCurve) -> ui_text.outline.QuadCurve noalloc {
+    q(c.p2x, c.p2y, c.p1x, c.p1y, c.p0x, c.p0y)
+}
+
+// Adds a closed contour wound counter-clockwise, whichever way it was drawn. Coverage is the
+// size of the winding number, so two overlapping shapes drawn opposite ways would cancel.
+pub fn close(mut out: List[ui_text.outline.QuadCurve], ring: List[ui_text.outline.QuadCurve]) {
+    let mut area = 0.0f32
+    for c in ring {
+        area += c.p0x * c.p1y - c.p1x * c.p0y + c.p1x * c.p2y - c.p2x * c.p1y
+    }
+    for c in ring {
+        list.push(
+            mut out,
+            if float.lt(area, 0.0f32) {
+                flip_curve(c)
+            } else {
+                c
+            },
+        )
+    }
+}
+
+pub fn poly(mut out: List[ui_text.outline.QuadCurve], pts: List[(f32, f32)]) {
+    let n = list.len(pts)
+    let mut ring: List[ui_text.outline.QuadCurve] = list.with_capacity(n)
+    for i in 0 .. n {
+        let (ax, ay) = pts[i]
+        let (bx, by) = pts[(i + 1) % n]
+        ui_text.outline.push_line_curve(mut ring, ax, ay, bx, by)
+    }
+    close(mut out, ring)
+}
+
+pub fn disc(mut out: List[ui_text.outline.QuadCurve], x: f32, y: f32, r: f32) {
+    let mut ring: List[ui_text.outline.QuadCurve] = list.with_capacity(8)
+    let k = r / num.cos(0.39269908f32)
+    for i in 0u32 .. 8 {
+        let a = num.of_u32(i) * 0.7853982f32
+        let m = a + 0.39269908f32
+        let b = a + 0.7853982f32
+        list.push(
+            mut ring,
+            q(
+                x + r * num.cos(a),
+                y + r * num.sin(a),
+                x + k * num.cos(m),
+                y + k * num.sin(m),
+                x + r * num.cos(b),
+                y + r * num.sin(b),
+            ),
+        )
+    }
+    close(mut out, ring)
+}
+
+// A line that narrows from `w0` to `w1`, round at both ends.
+pub fn limb(
+    mut out: List[ui_text.outline.QuadCurve],
+    x0: f32,
+    y0: f32,
+    w0: f32,
+    x1: f32,
+    y1: f32,
+    w1: f32,
+) {
+    let d = num.hi(num.hypot(x1 - x0, y1 - y0), 0.0001f32)
+    let nx = (y0 - y1) / d * 0.5f32
+    let ny = (x1 - x0) / d * 0.5f32
+    let pts: List[
+        (f32, f32),
+    ] = [
+        (x0 + nx * w0, y0 + ny * w0),
+        (x1 + nx * w1, y1 + ny * w1),
+        (x1 - nx * w1, y1 - ny * w1),
+        (x0 - nx * w0, y0 - ny * w0),
+    ]
+    poly(mut out, pts)
+    disc(mut out, x0, y0, w0 * 0.5f32)
+    disc(mut out, x1, y1, w1 * 0.5f32)
+}
+
+// ---- paths --------------------------------------------------------------------
+
+type Reader {
+    at: u64,
+    x: f32,
+    y: f32,
+    sx: f32,
+    sy: f32,
+}
+
+fn is_number(b: u8) -> bool noalloc {
+    (b >= 48 && b <= 57) || b == 46 || b == 45
+}
+
+fn number(raw: Bytes, mut at: u64) -> f32 noalloc {
+    while at < list.len(raw) && !is_number(raw[at]) {
+        at += 1
+    }
+    let mut sign = 1.0f32
+    let mut v = 0.0f32
+    let mut unit = 0.0f32
+    while at < list.len(raw) && is_number(raw[at]) {
+        let b = raw[at]
+        if b == 45 {
+            sign = -1.0f32
+        } else if b == 46 {
+            unit = 0.1f32
+        } else {
+            let d: f32 = float.from_int(b - 48)
+            if float.gt(unit, 0.0f32) {
+                v += d * unit
+                unit *= 0.1f32
+            } else {
+                v = v * 10.0f32 + d
+            }
+        }
+        at += 1
+    }
+    sign * v
+}
+
+// Where a drawing sits in the unit square: its left edge, its ground, its size, and whether
+// it is mirrored about the middle of the square.
+pub type Frame {
+    x: f32,
+    ground: f32,
+    size: f32,
+    mirror: bool,
+}
+
+fn place(f: Frame, x: f32, y: f32) -> (f32, f32) noalloc {
+    let u = (x - f.x) / f.size
+    let v = (f.ground - y) / f.size
+    if f.mirror {
+        (1.0f32 - u, v)
+    } else {
+        (u, v)
+    }
+}
+
+// Adds an SVG path of absolute M, L, H, V, Q, C and Z. A cubic becomes two quadratics.
+pub fn path(mut out: List[ui_text.outline.QuadCurve], f: Frame, d: String) {
+    let raw = string.as_bytes(d)
+    let n = list.len(raw)
+    let mut r = Reader(at: 0, x: 0.0, y: 0.0, sx: 0.0, sy: 0.0)
+    let mut ring: List[ui_text.outline.QuadCurve] = list.new()
+    let mut verb = 0u8
+    while r.at < n {
+        let b = raw[r.at]
+        if b == 32 || b == 44 || b == 10 {
+            r.at += 1
+            continue
+        }
+        if !is_number(b) {
+            verb = b
+            r.at += 1
+            if verb == 90 {
+                if list.len(ring) > 0 {
+                    line(mut ring, f, r.x, r.y, r.sx, r.sy)
+                    close(mut out, ring)
+                    ring = list.new()
+                }
+                r.x = r.sx
+                r.y = r.sy
+            }
+            continue
+        }
+        if verb == 77 {
+            r.x = number(raw, mut r.at)
+            r.y = number(raw, mut r.at)
+            r.sx = r.x
+            r.sy = r.y
+            verb = 76
+        } else if verb == 76 || verb == 72 || verb == 86 {
+            let nx = if verb == 86 {
+                r.x
+            } else {
+                number(raw, mut r.at)
+            }
+            let ny = if verb == 72 {
+                r.y
+            } else {
+                number(raw, mut r.at)
+            }
+            line(mut ring, f, r.x, r.y, nx, ny)
+            r.x = nx
+            r.y = ny
+        } else if verb == 81 {
+            let cx = number(raw, mut r.at)
+            let cy = number(raw, mut r.at)
+            let nx = number(raw, mut r.at)
+            let ny = number(raw, mut r.at)
+            quad(mut ring, f, r.x, r.y, cx, cy, nx, ny)
+            r.x = nx
+            r.y = ny
+        } else if verb == 67 {
+            let ax = number(raw, mut r.at)
+            let ay = number(raw, mut r.at)
+            let bx = number(raw, mut r.at)
+            let by = number(raw, mut r.at)
+            let nx = number(raw, mut r.at)
+            let ny = number(raw, mut r.at)
+            let mx = (r.x + 3.0f32 * ax + 3.0f32 * bx + nx) * 0.125f32
+            let my = (r.y + 3.0f32 * ay + 3.0f32 * by + ny) * 0.125f32
+            quad(
+                mut ring,
+                f,
+                r.x,
+                r.y,
+                r.x * 0.25f32 + ax * 0.75f32,
+                r.y * 0.25f32 + ay * 0.75f32,
+                mx,
+                my,
+            )
+            quad(
+                mut ring,
+                f,
+                mx,
+                my,
+                nx * 0.25f32 + bx * 0.75f32,
+                ny * 0.25f32 + by * 0.75f32,
+                nx,
+                ny,
+            )
+            r.x = nx
+            r.y = ny
+        } else {
+            r.at += 1
+        }
+    }
+}
+
+fn line(mut ring: List[ui_text.outline.QuadCurve], f: Frame, x0: f32, y0: f32, x1: f32, y1: f32) {
+    let (ax, ay) = place(f, x0, y0)
+    let (bx, by) = place(f, x1, y1)
+    ui_text.outline.push_line_curve(mut ring, ax, ay, bx, by)
+}
+
+fn quad(
+    mut ring: List[ui_text.outline.QuadCurve],
+    f: Frame,
+    x0: f32,
+    y0: f32,
+    cx: f32,
+    cy: f32,
+    x1: f32,
+    y1: f32,
+) {
+    let (ax, ay) = place(f, x0, y0)
+    let (mx, my) = place(f, cx, cy)
+    let (bx, by) = place(f, x1, y1)
+    list.push(mut ring, q(ax, ay, mx, my, bx, by))
+}
+
+// ---- the drawings ---------------------------------------------------------------
+
+// The brand's ram, from its mark.
+const RAM_BODY: String =
+    "M121 177 Q121 165 132 159 L261 84 Q272 78 282 84 L366 134 Q377 140 377 152 L375 228 Q375 238 366 243 L302 281 Q292 287 282 281 L248 261 Q242 258 242 250 L242 220 Q242 211 249 207 L271 195 Q281 191 281 203 L281 226 Q281 236 290 231 L314 217 Q320 214 320 207 L320 184 Q320 177 314 174 L279 154 Q272 150 265 154 L206 189 Q199 193 199 201 L199 267 Q199 275 206 279 L361 370 Q370 375 379 370 L501 298 Q507 295 507 304 L507 455 Q507 468 498 473 L471 489 Q449 497 449 475 L449 423 Q449 410 439 416 L372 456 Q366 459 366 466 L366 529 Q366 537 359 541 L340 553 Q334 557 328 553 L308 541 Q302 537 302 530 L302 453 Q302 446 296 443 L265 426 Q254 422 254 433 L254 486 C254 499 240 508 228 501 L202 486 Q193 481 193 469 L193 366 Q193 359 187 356 L131 321 Q121 316 121 304 Z"
+
+const RAM_BACK: String = "M284 328 L412 252 Q421 247 430 252 L505 297 L505 306 L369 386 Z"
+
+// A collie facing right, on a 120 by 100 sheet with the ground at 100. The legs are separate.
+const DOG_BODY: String =
+    "M4 40 C-2 28 4 16 15 15 C11 22 13 29 22 34 C30 30 44 30 58 33 C68 34 74 30 79 23 L80 6 C84 6 88 10 90 15 C92 13 96 9 99 8 C101 13 101 17 100 21 C106 24 113 29 119 33 C120 37 116 41 110 41 C104 42 100 43 97 46 C95 56 90 63 82 67 C72 70 60 65 48 65 C38 66 30 70 22 68 C14 66 12 58 13 50 C10 48 6 45 4 40 Z"
+
+const DOG_WHITE: String =
+    "M100 21 C106 24 113 29 119 33 C120 37 116 41 110 41 C104 42 100 43 97 46 C95 56 90 63 82 67 C80 58 82 50 87 42 C92 38 97 30 98 21 Z M4 40 C-2 28 4 16 15 15 C12 20 12 25 9 30 C7 34 6 37 4 40 Z"
+
+const DOG_CLOTH: String = "M78 31 C84 36 91 40 98 41 L96 47 C92 48 88 52 84 60 C82 52 78 44 73 38 Z"
+
+fn reg(mut store: ui_text.outline.OutlineStore, id: u32, c: List[ui_text.outline.QuadCurve]) {
+    let _ = ui_text.outline.store_register_icon(mut store, id, c)
+}
+
+fn both_ways(mut store: ui_text.outline.OutlineStore, id: u32, id_left: u32, f: Frame, d: String) {
+    let mut a: List[ui_text.outline.QuadCurve] = list.new()
+    path(mut a, f, d)
+    reg(mut store, id, a)
+    let mut b: List[ui_text.outline.QuadCurve] = list.new()
+    path(mut b, Frame(x: f.x, ground: f.ground, size: f.size, mirror: !f.mirror), d)
+    reg(mut store, id_left, b)
+}
+
+// One leg at `step` of its stride. The hip is at the top of the square, the foot on the
+// ground while it carries weight and in the air on the way back.
+fn leg(mut c: List[ui_text.outline.QuadCurve], t: f32, left: bool) {
+    let (fx, fy) = if num.lt(t, 0.5f32) {
+        (num.lerp(0.34f32, -0.34f32, t * 2.0f32), 0.0f32)
+    } else {
+        let u = (t - 0.5f32) * 2.0f32
+        (num.lerp(-0.34f32, 0.34f32, u), 0.3f32 * num.sin(u * 3.1415927f32))
+    }
+    joint(mut c, fx, fy, 0.12f32, left)
+}
+
+fn joint(mut c: List[ui_text.outline.QuadCurve], fx: f32, fy: f32, knee: f32, left: bool) {
+    let side = if left {
+        -1.0f32
+    } else {
+        1.0f32
+    }
+    let hx = 0.5f32
+    let kx = hx + side * (fx * 0.45f32 + knee)
+    let ky = 0.52f32 + fy * 0.4f32
+    let ex = hx + side * fx
+    let ey = fy + 0.09f32
+    limb(mut c, hx, 1.0f32, 0.17f32, kx, ky, 0.14f32)
+    limb(mut c, kx, ky, 0.14f32, ex, ey, 0.13f32)
+    // The shoe.
+    limb(
+        mut c,
+        ex - side * 0.03f32,
+        ey - 0.01f32,
+        0.18f32,
+        ex + side * 0.15f32,
+        ey - 0.02f32,
+        0.15f32,
+    )
+}
+
+// A spruce: a bare foot of trunk and tiers of drooping boughs, wider and more ragged going
+// down. `lean` bends it from the root.
+fn tree(mut c: List[ui_text.outline.QuadCurve], kind: u32, lean: f32) {
+    let seed = 40u32 + kind
+    let half = 0.15f32 + 0.035f32 * num.of_u32(kind)
+    let tiers = 9u32 + kind % 3
+    let bend = fn(x: f32, y: f32) -> (f32, f32) noalloc {
+        (0.5f32 + x + lean * y * y, y - float.abs(lean) * 0.18f32 * y * y)
+    }
+    let mut left: List[(f32, f32)] = list.new()
+    let mut right: List[(f32, f32)] = list.new()
+    let n = num.of_u32(tiers)
+    for i in 0 .. tiers {
+        let k = num.of_u32(i)
+        let top = 1.0f32 - 0.93f32 * k / n
+        let low = 1.0f32 - 0.93f32 * (k + 1.0f32) / n
+        let wide = half * (0.10f32 + 0.90f32 * (k + 1.0f32) / n)
+        let lw = wide * (0.72f32 + 0.5f32 * num.hash(i, 1, seed))
+        let rw = wide * (0.72f32 + 0.5f32 * num.hash(i, 2, seed))
+        let drop = 0.035f32 * num.hash(i, 3, seed)
+        let inner = wide * 0.42f32
+        list.push(mut right, bend(inner * 0.8f32, num.lerp(top, low, 0.45f32)))
+        list.push(mut right, bend(rw, low - 0.012f32 - drop))
+        list.push(mut right, bend(inner, low + 0.012f32))
+        list.push(mut left, bend(-inner * 0.8f32, num.lerp(top, low, 0.45f32)))
+        list.push(mut left, bend(-lw, low - 0.03f32 + drop))
+        list.push(mut left, bend(-inner, low + 0.012f32))
+    }
+    let mut pts: List[(f32, f32)] = [bend(0.0f32, 1.0f32)]
+    list.append(mut pts, right)
+    list.push(mut pts, bend(0.014f32, 0.07f32))
+    list.push(mut pts, bend(0.016f32, 0.0f32))
+    list.push(mut pts, bend(-0.016f32, 0.0f32))
+    list.push(mut pts, bend(-0.014f32, 0.07f32))
+    let m = list.len(left)
+    for i in 0 .. m {
+        list.push(mut pts, left[m - 1 - i])
+    }
+    poly(mut c, pts)
+}
+
+fn grass(mut c: List[ui_text.outline.QuadCurve], kind: u32, lean: f32) {
+    for i in 0u32 .. 3 + kind % 2 {
+        let x = 0.3f32 + 0.16f32 * num.of_u32(i)
+        let tall = 0.5f32 + 0.5f32 * num.hash(i, kind, 77)
+        let tip = x + (num.hash(i, kind, 78) - 0.5f32) * 0.5f32 + lean * 2.0f32 * tall
+        poly(mut c, [(x - 0.035f32, 0.0f32), (x + 0.035f32, 0.0f32), (tip, tall)])
+    }
+}
+
+// -1..1 for a frame of a swaying drawing.
+fn lean_of(frame: u32) -> f32 noalloc {
+    (num.of_u32(frame) - 4.0f32) / 4.0f32
+}
+
+pub fn register(mut store: ui_text.outline.OutlineStore) {
+    let ram = Frame(x: 78.0f32, ground: 556.0f32, size: 480.0f32, mirror: false)
+    both_ways(mut store, RAM_L, RAM, ram, RAM_BODY)
+    both_ways(mut store, RAM_SADDLE_L, RAM_SADDLE, ram, RAM_BACK)
+    let dog = Frame(x: 0.0f32, ground: 100.0f32, size: 120.0f32, mirror: false)
+    both_ways(mut store, DOG, DOG_L, dog, DOG_BODY)
+    both_ways(mut store, DOG_BIB, DOG_BIB_L, dog, DOG_WHITE)
+    both_ways(mut store, DOG_SCARF, DOG_SCARF_L, dog, DOG_CLOTH)
+
+    for step in 0 .. LEG_STEPS {
+        let t = num.of_u32(step) / num.of_u32(LEG_STEPS)
+        let mut a: List[ui_text.outline.QuadCurve] = list.new()
+        leg(mut a, t, false)
+        reg(mut store, LEG + step, a)
+        let mut b: List[ui_text.outline.QuadCurve] = list.new()
+        leg(mut b, t, true)
+        reg(mut store, LEG + LEG_STEPS + step, b)
+    }
+    let mut stand: List[ui_text.outline.QuadCurve] = list.new()
+    joint(mut stand, 0.0f32, 0.0f32, 0.03f32, false)
+    reg(mut store, LEG_STAND, stand)
+    let mut tuck: List[ui_text.outline.QuadCurve] = list.new()
+    joint(mut tuck, -0.22f32, 0.34f32, 0.2f32, false)
+    reg(mut store, LEG_TUCK, tuck)
+
+    for kind in 0 .. TREES {
+        for frame in 0 .. LEANS {
+            let mut c: List[ui_text.outline.QuadCurve] = list.new()
+            tree(mut c, kind, lean_of(frame) * 0.24f32)
+            reg(mut store, TREE + kind * LEANS + frame, c)
+        }
+    }
+    for kind in 0 .. GRASSES {
+        for frame in 0 .. LEANS {
+            let mut c: List[ui_text.outline.QuadCurve] = list.new()
+            grass(mut c, kind, lean_of(frame) * 0.4f32)
+            reg(mut store, GRASS + kind * LEANS + frame, c)
+        }
+    }
+    for i in 0u32 .. 3 {
+        let mut c: List[ui_text.outline.QuadCurve] = list.new()
+        let tilt = (num.hash(i, 5, 9) - 0.5f32) * 0.12f32
+        poly(
+            mut c,
+            [
+                (0.44f32, 0.0f32),
+                (0.56f32, 0.0f32),
+                (0.565f32 + tilt, 0.96f32),
+                (0.51f32 + tilt, 1.0f32),
+                (0.445f32 + tilt, 0.95f32),
+            ],
+        )
+        reg(mut store, POST + i, c)
+    }
+    let mut g: List[ui_text.outline.QuadCurve] = list.new()
+    for i in 0u32 .. 4 {
+        let y = 0.12f32 + 0.17f32 * num.of_u32(i)
+        limb(mut g, 0.04f32, y, 0.035f32, 0.96f32, y, 0.035f32)
+    }
+    limb(mut g, 0.04f32, 0.0f32, 0.06f32, 0.04f32, 0.75f32, 0.06f32)
+    limb(mut g, 0.96f32, 0.04f32, 0.05f32, 0.96f32, 0.7f32, 0.05f32)
+    limb(mut g, 0.06f32, 0.12f32, 0.03f32, 0.94f32, 0.63f32, 0.03f32)
+    reg(mut store, GATE, g)
+
+    let whole = Frame(x: 0.0f32, ground: 100.0f32, size: 100.0f32, mirror: false)
+    let mut m: List[ui_text.outline.QuadCurve] = list.new()
+    path(
+        mut m,
+        whole,
+        "M64 4 C36 10 18 30 18 54 C18 80 40 98 66 96 C78 95 88 90 94 82 C66 86 46 70 46 46 C46 28 53 14 64 4 Z",
+    )
+    reg(mut store, MOON, m)
+    let mut c: List[ui_text.outline.QuadCurve] = list.new()
+    for i in 0u32 .. 7 {
+        let k = num.of_u32(i)
+        let mid = 0.5f32 + (num.hash(i, 3, 31) - 0.5f32) * 0.16f32
+        let half = 0.46f32 * (1.0f32 - float.abs(k - 2.0f32) * 0.16f32)
+        limb(
+            mut c,
+            mid - half,
+            0.02f32 + 0.035f32 * k,
+            0.006f32,
+            mid + half,
+            0.02f32 + 0.035f32 * k,
+            0.003f32,
+        )
+    }
+    reg(mut store, CLOUD, c)
+}

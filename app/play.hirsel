@@ -1,0 +1,645 @@
+// What happens: a preferences window whose controls would rather be sheep.
+
+pub type Phase: key = Office | Breaking | Roaming | Done | Closing
+
+pub type Msg =
+    Keep
+    | HourBy(bool)
+    | WindBy(bool)
+    | Gravity
+    | LegsBy(bool)
+    | Dye(u32)
+    | Wool(u64)
+    | Confirm
+    | Named
+    | Panel
+    | Rams(u32)
+    | Nerves
+
+pub type Line: key =
+    Quiet
+    | Blinked
+    | Uneasy
+    | Loose
+    | HowTo
+    | HomeTime
+    | HomeWind
+    | HomeGravity
+    | HomeLegs
+    | HomeDye
+    | HomeWool
+    | HomeName
+    | AllHome
+    | Jumped
+    | Balking
+    | NotYet
+    | Saved
+
+pub type Mark {
+    x: f32,
+    y: f32,
+    t: f32,
+}
+
+pub type State {
+    phase: Phase,
+    // Seconds in this phase.
+    t: f32,
+    // 0 a dialog on plain paper, 1 the hill.
+    open: f32,
+    field: flock.Field,
+    dials: dials.Dials,
+    land: land.Land,
+    fonts: Fonts,
+    hour: f32,
+    wind: f32,
+    gravity: bool,
+    legs: u32,
+    dye: u32,
+    wool: ui_widgets.choice.Choice,
+    shepherd: String,
+    line: Line,
+    line_t: f32,
+    presses: u32,
+    // How far each control's eyes are out while the window is still a window.
+    peek: List[f32],
+    trail: List[Mark],
+    puffs: List[Mark],
+    // Where and when the ground was last pressed: a quick press there is a bark.
+    down: Mark,
+    down_moved: f32,
+    took: f32,
+    rounds: u32,
+    now: f64,
+    left_over: f32,
+    sim_t: f32,
+    seen_mouse: ui_core.geom.Point,
+    still: bool,
+}
+
+pub type Fonts: codec {
+    regular: u32,
+    semi: u32,
+    black: u32,
+}
+
+pub const KEY_KEEP: u64 = 90001
+
+pub const KEY_GROUND: u64 = 90002
+
+pub const KEY_SUN: u64 = 90003
+
+pub const KEY_NAME: u64 = 90004
+
+pub const KEY_HOUR: u64 = 90005
+
+pub const KEY_WIND: u64 = 90006
+
+pub const KEY_GRAVITY: u64 = 90007
+
+pub const KEY_WOOL: u64 = 90008
+
+pub const KEY_OK: u64 = 90009
+
+pub const KEY_PANEL: u64 = 90010
+
+// The panel's own button.
+pub fn panel_button() -> u64 noalloc {
+    ui_widgets.disclosure.trigger_key(KEY_PANEL + 100)
+}
+
+pub const KEY_NERVES: u64 = 90011
+
+// `KEY_CARD + kind` is the critter itself.
+pub const KEY_CARD: u64 = 91000
+
+pub const LEGS_MAX: u32 = 8
+
+pub const WIND_MAX: f32 = 10.0
+
+const BREAK_LONG: f32 = 1.9
+
+const DONE_LONG: f32 = 5.0
+
+const CLOSE_LONG: f32 = 1.1
+
+pub fn state_new(w: f32, h: f32, take hill: land.Land, fonts: Fonts) -> State {
+    let mut peek: List[f32] = list.new()
+    for _ in 0 .. flock.COUNT {
+        list.push(mut peek, 0.0f32)
+    }
+    State(
+        phase: Office,
+        t: 0.0f32,
+        open: 0.0f32,
+        field: flock.field_new(w, h),
+        dials: dials.dials_new(),
+        land: take hill,
+        fonts: fonts,
+        hour: 15.0f32,
+        wind: 2.0f32,
+        gravity: true,
+        legs: 4,
+        dye: 0,
+        wool: ui_widgets.choice.choice_new(Some(1)),
+        shepherd: "Nobody",
+        line: Quiet,
+        line_t: 0.0f32,
+        presses: 0,
+        peek: take peek,
+        trail: list.new(),
+        puffs: list.new(),
+        down: Mark(x: 0.0f32, y: 0.0f32, t: -9.0f32),
+        down_moved: 0.0f32,
+        took: 0.0f32,
+        rounds: 0,
+        now: 0.0,
+        left_over: 0.0f32,
+        sim_t: 0.0f32,
+        seen_mouse: ui_core.geom.pt(0.0, 0.0),
+        still: false,
+    )
+}
+
+pub fn say(mut st: State, line: Line) noalloc {
+    st.line = line
+    st.line_t = 0.0f32
+}
+
+fn enter(mut st: State, phase: Phase) noalloc {
+    st.phase = phase
+    st.t = 0.0f32
+}
+
+pub fn wool_of(st: State) -> u64 noalloc {
+    match st.wool.selected {
+        Some(i) => i,
+        None => 0,
+    }
+}
+
+pub fn weather(st: State) -> flock.Weather noalloc {
+    flock.Weather(
+        wind: st.wind,
+        gravity: st.gravity,
+        legs: st.legs,
+        night: palette.night_of(st.hour),
+    )
+}
+
+// A control was used. In the window that is also one more reason to leave it.
+fn touched(mut st: State, kind: u64) {
+    if st.phase == Office {
+        st.presses += 1
+        st.peek[kind] = num.hi(st.peek[kind], 0.02f32)
+        if st.presses == 1 {
+            say(mut st, Blinked)
+        } else if st.presses == 2 {
+            say(mut st, Uneasy)
+        } else {
+            break_out(mut st)
+        }
+    }
+}
+
+pub fn break_out(mut st: State) {
+    if st.phase == Office {
+        enter(mut st, Breaking)
+        say(mut st, Loose)
+        st.field.jumped = false
+    }
+}
+
+pub fn update(mut st: State, msg: Msg) {
+    match msg {
+        Keep => {
+            if st.phase == Office {
+                break_out(mut st)
+            } else {
+                say(mut st, HowTo)
+            }
+        },
+        HourBy(up) => {
+            set_hour(
+                mut st,
+                float.round(st.hour)
+                    + if up {
+                        1.0f32
+                    } else {
+                        -1.0f32
+                    },
+            )
+            touched(mut st, flock.TIME)
+        },
+        WindBy(up) => {
+            st.wind = num.clamp(
+                float.round(st.wind)
+                    + if up {
+                        1.0f32
+                    } else {
+                        -1.0f32
+                    },
+                0.0f32,
+                WIND_MAX,
+            )
+            touched(mut st, flock.WIND)
+        },
+        Gravity => {
+            st.gravity = !st.gravity
+            touched(mut st, flock.GRAVITY)
+        },
+        LegsBy(up) => {
+            if up && st.legs < LEGS_MAX {
+                st.legs += 1
+            } else if !up && st.legs > 0 {
+                st.legs -= 1
+            }
+            touched(mut st, flock.LEGS)
+        },
+        Dye(d) => {
+            st.dye = d
+            touched(mut st, flock.DYE)
+        },
+        Wool(i) => {
+            ui_widgets.choice.choice_pick(mut st.wool, i)
+            touched(mut st, flock.WOOL)
+        },
+        Confirm => {
+            if st.phase == Roaming {
+                if flock.out(st.field) == 0 {
+                    enter(mut st, Done)
+                    flock.bark(mut st.field)
+                } else {
+                    say(mut st, NotYet)
+                }
+            } else {
+                touched(mut st, flock.OK)
+            }
+        },
+        Named => {},
+        Panel => {
+            dials.flip(mut st.dials)
+        },
+        Rams(n) => {
+            st.dials.rams = n
+        },
+        Nerves => {
+            st.dials.nerves = !st.dials.nerves
+        },
+    }
+}
+
+fn set_hour(mut st: State, h: f32) noalloc {
+    st.hour = if num.gt(h, 24.0f32) {
+        h - 24.0f32
+    } else if num.lt(h, 0.0f32) {
+        h + 24.0f32
+    } else {
+        h
+    }
+}
+
+// Where the sun or the moon is, and whether it is the sun.
+pub fn sky_at(st: State) -> (f32, f32, bool) noalloc {
+    let l = flock.left_edge(st.field)
+    let w = st.field.w
+    let day = num.gt(st.hour, 5.5f32) && num.lt(st.hour, 19.5f32)
+    let k = if day {
+        (st.hour - 5.5f32) / 14.0f32
+    } else if num.gt(st.hour, 12.0f32) {
+        (st.hour - 19.5f32) / 10.0f32
+    } else {
+        (st.hour + 4.5f32) / 10.0f32
+    }
+    let roof = if st.field.pen.below {
+        st.field.pen.y + st.field.pen.h
+    } else {
+        0.0f32
+    }
+    let floor = st.field.top
+    let u = 2.0f32 * k - 1.0f32
+    let high = (floor - roof)
+        * if st.field.pen.below {
+            0.6f32
+        } else {
+            0.76f32
+        }
+    (num.lerp(l + 20.0f32, w - 20.0f32, k), floor + 20.0f32 - high * (1.0f32 - u * u * 0.9f32), day)
+}
+
+pub fn on_signal(
+    mut st: State,
+    mut rr: ui_core.root.RenderRoot[Msg],
+    take sig: ui_core.root.RenderRootSignal[Msg],
+) -> Option[ui_core.root.RenderRootSignal[Msg]] {
+    match take sig {
+        SigAction(m) => {
+            update(mut st, m)
+            None
+        },
+        SigTextChanged(key, value: take value, ..) => {
+            if key == KEY_NAME {
+                st.shepherd = take value
+                if st.phase == Office && st.presses == 0 {
+                    touched(mut st, flock.NAME)
+                }
+            }
+            None
+        },
+        SigPointerDrag(d) => {
+            dragged(mut st, d)
+            None
+        },
+        SigPointerDragEnd(key, cancelled) => {
+            if key >= KEY_CARD && key < KEY_CARD + flock.COUNT {
+                flock.drop(mut st.field, key - KEY_CARD)
+            } else if key == KEY_GROUND
+                && !cancelled
+                && num.lt(st.sim_t - st.down.t, 0.3f32)
+                && num.lt(st.down_moved, 12.0f32) {
+                flock.bark(mut st.field)
+            }
+            None
+        },
+        SigKey(codepoint, key_code, mods) => {
+            if st.phase != Roaming {
+                return Some(SigKey(codepoint: codepoint, key_code: key_code, mods: mods))
+            }
+            let far = 46.0f32
+            let x = st.field.dog.to_x
+            let y = st.field.dog.to_y - 12.0f32
+            if key_code == ui_core.root.KEY_LEFT {
+                flock.point_dog(mut st.field, x - far, y)
+            } else if key_code == ui_core.root.KEY_RIGHT {
+                flock.point_dog(mut st.field, x + far, y)
+            } else if key_code == ui_core.root.KEY_UP {
+                flock.point_dog(mut st.field, x, y - far)
+            } else if key_code == ui_core.root.KEY_DOWN {
+                flock.point_dog(mut st.field, x, y + far)
+            } else if key_code == ui_core.root.KEY_SPACE {
+                flock.bark(mut st.field)
+            } else {
+                return Some(SigKey(codepoint: codepoint, key_code: key_code, mods: mods))
+            }
+            None
+        },
+        SigDesktop(ev) => {
+            Some(SigDesktop(take ev))
+        },
+        take other => Some(take other),
+    }
+}
+
+fn dragged(mut st: State, d: ui_core.root.PointerDrag) {
+    let press = num.lt(float.abs(d.dx) + float.abs(d.dy), 0.0001f32)
+    if d.key == KEY_HOUR {
+        st.hour = num.unit(d.rel_x) * 24.0f32
+        if press {
+            touched(mut st, flock.TIME)
+        }
+    } else if d.key == KEY_WIND {
+        st.wind = num.unit(d.rel_x) * WIND_MAX
+        if press {
+            touched(mut st, flock.WIND)
+        }
+    } else if d.key == KEY_SUN {
+        let l = flock.left_edge(st.field) + 20.0f32
+        let k = (d.x - l) / num.hi(st.field.w - 20.0f32 - l, 1.0f32)
+        // Past either end of the sky it goes on into the other half of the day.
+        let (_, _, day) = sky_at(st)
+        let k2 = num.clamp(k, -0.02f32, 1.02f32)
+        set_hour(
+            mut st,
+            if day {
+                5.5f32 + 14.0f32 * k2
+            } else {
+                19.5f32 + 10.0f32 * k2
+            },
+        )
+    } else if d.key == KEY_GROUND {
+        if press {
+            st.down = Mark(x: d.x, y: d.y, t: st.sim_t)
+            st.down_moved = 0.0f32
+        } else {
+            st.down_moved += float.abs(d.dx) + float.abs(d.dy)
+        }
+    } else if d.key >= KEY_CARD && d.key < KEY_CARD + flock.COUNT {
+        let kind = d.key - KEY_CARD
+        if press {
+            let _ = flock.grab(mut st.field, kind)
+        } else {
+            flock.carry(mut st.field, kind, d.dx, d.dy)
+        }
+    }
+}
+
+fn line_of(kind: u64) -> Line noalloc {
+    if kind == flock.TIME {
+        HomeTime
+    } else if kind == flock.WIND {
+        HomeWind
+    } else if kind == flock.GRAVITY {
+        HomeGravity
+    } else if kind == flock.LEGS {
+        HomeLegs
+    } else if kind == flock.DYE {
+        HomeDye
+    } else if kind == flock.WOOL {
+        HomeWool
+    } else {
+        HomeName
+    }
+}
+
+// Runs the world up to the root's time. True while there is more to come.
+pub fn advance(mut st: State, mut rr: ui_core.root.RenderRoot[Msg]) -> bool {
+    let now = rr.now
+    let gone: f32 = float.narrow(std.float.clamp(now - st.now, 0.0, 0.1))
+    st.now = now
+    st.still = rr.reduce_motion
+    let w = rr.viewport.w
+    let h = rr.viewport.h
+    if !float.eq(w, st.field.w) || !float.eq(h, st.field.h) {
+        flock.resize(mut st.field, w, h, st.open)
+    }
+    let mouse = rr.mouse_pos
+    if !float.eq(mouse.x, st.seen_mouse.x) || !float.eq(mouse.y, st.seen_mouse.y) {
+        st.seen_mouse = mouse
+        flock.point_dog(mut st.field, mouse.x, mouse.y)
+    }
+    st.left_over += gone
+    let mut any = false
+    while !num.lt(st.left_over, flock.STEP) {
+        st.left_over -= flock.STEP
+        any = tick(mut st, rr.mouse_inside) || any
+    }
+    if !any && st.phase == Office {
+        st.left_over = 0.0f32
+        any = wants_peek(st, rr.mouse_inside)
+    }
+    let sliding = ui_widgets.choice.segmented_settle(mut st.wool, WOOL_W, 3, now, rr.reduce_motion)
+    any || sliding || st.phase != Office || st.dials.open
+}
+
+pub const WOOL_W: f32 = 168.0
+
+fn hovered(st: State, k: u64, inside: bool) -> bool noalloc {
+    let c = st.field.critters[k]
+    inside
+        && num.lt(float.abs(st.seen_mouse.x - c.x), c.w * 0.5f32 + 4.0f32)
+        && num.lt(st.seen_mouse.y, c.y + 4.0f32)
+        && num.gt(st.seen_mouse.y, c.y - c.h - 4.0f32)
+}
+
+fn peek_goal(st: State, k: u64, inside: bool) -> f32 noalloc {
+    if st.phase == Closing {
+        0.0f32
+    } else if st.phase != Office && st.phase != Breaking && st.field.critters[k].mode == Home {
+        0.8f32
+    } else if st.phase != Office || st.presses >= 2 {
+        1.0f32
+    } else if st.presses >= 1 && hovered(st, k, inside) {
+        1.0f32
+    } else if hovered(st, k, inside) {
+        0.55f32
+    } else {
+        0.0f32
+    }
+}
+
+fn wants_peek(st: State, inside: bool) -> bool noalloc {
+    for k in 0 .. flock.COUNT {
+        if num.gt(float.abs(peek_goal(st, k, inside) - st.peek[k]), 0.01f32) {
+            return true
+        }
+    }
+    st.rounds > 0 && num.lt(st.t, 6.0f32)
+}
+
+fn tick(mut st: State, inside: bool) -> bool {
+    let dt = flock.STEP
+    st.t += dt
+    st.sim_t += dt
+    st.line_t += dt
+    let mut moving = false
+    for k in 0 .. flock.COUNT {
+        let goal = peek_goal(st, k, inside)
+        if num.gt(float.abs(goal - st.peek[k]), 0.01f32) {
+            st.peek[k] += (goal - st.peek[k]) * dt * 9.0f32
+            moving = true
+        } else {
+            st.peek[k] = goal
+        }
+    }
+    let quick = if st.still {
+        6.0f32
+    } else {
+        1.0f32
+    }
+    if st.phase == Office {
+        return moving || wants_peek(st, inside)
+    }
+    if st.phase == Breaking {
+        for k in 0 .. flock.COUNT {
+            let at = 0.55f32 + 0.1f32 * num.of_u64((k * 3 + 1) % 8)
+            if num.gt(st.t, at) && st.field.critters[k].mode == Home {
+                flock.escape(mut st.field, k, 11 + st.rounds * 2)
+            }
+        }
+        st.open = num.smooth(0.35f32, 0.35f32 + 1.35f32 / quick, st.t)
+        flock.resize(mut st.field, st.field.w, st.field.h, st.open)
+        if num.gt(st.t, BREAK_LONG) {
+            st.took = 0.0f32
+            st.field.patience = 0.0f32
+            enter(mut st, Roaming)
+            say(mut st, HowTo)
+        }
+    } else if st.phase == Closing {
+        st.open = 1.0f32 - num.smooth(0.0f32, CLOSE_LONG / quick, st.t)
+        flock.resize(mut st.field, st.field.w, st.field.h, st.open)
+        if num.gt(st.t, CLOSE_LONG) {
+            enter(mut st, Office)
+            st.rounds += 1
+            st.presses = 0
+            list.clear(mut st.trail)
+            say(mut st, Saved)
+        }
+    } else if st.phase == Done {
+        if num.gt(st.t, DONE_LONG) {
+            enter(mut st, Closing)
+        }
+    } else if flock.out(st.field) > 0 {
+        st.took += dt
+    }
+    let w = weather(st)
+    flock.step(mut st.field, w)
+    marks(mut st)
+    let events = replace(mut st.field.events, list.new())
+    for e in events {
+        match e {
+            Penned(kind) => {
+                penned(mut st, kind)
+            },
+            Escaped(kind) => {
+                let c = st.field.critters[kind]
+                puff(mut st, c.x, c.y)
+            },
+            Balked => {
+                say(mut st, Balking)
+            },
+            Landed(x, y) => {
+                puff(mut st, x, y)
+            },
+        }
+    }
+    true
+}
+
+fn penned(mut st: State, kind: u64) {
+    if flock.out(st.field) == 0 {
+        if !st.field.jumped {
+            st.field.jumped = true
+            flock.escape(mut st.field, flock.OK, 51 + st.rounds)
+            say(mut st, Jumped)
+        } else {
+            say(mut st, AllHome)
+        }
+    } else {
+        say(mut st, line_of(kind))
+    }
+}
+
+fn puff(mut st: State, x: f32, y: f32) {
+    list.push(mut st.puffs, Mark(x: x, y: y, t: st.sim_t))
+}
+
+const TRAIL_GAP: f32 = 13.0
+
+fn marks(mut st: State) {
+    let d = st.field.dog
+    let n = list.len(st.trail)
+    let far = if n == 0 {
+        99.0f32
+    } else {
+        num.hypot(d.x - st.trail[n - 1].x, d.y - st.trail[n - 1].y)
+    }
+    if num.gt(far, TRAIL_GAP) {
+        list.push(mut st.trail, Mark(x: d.x, y: d.y, t: st.sim_t))
+    }
+    fade(mut st.trail, st.sim_t - 1.5f32)
+    fade(mut st.puffs, st.sim_t - 0.6f32)
+}
+
+fn fade(mut marks: List[Mark], since: f32) {
+    let mut gone = 0u64
+    while gone < list.len(marks) && num.lt(marks[gone].t, since) {
+        gone += 1
+    }
+    if gone > 0 {
+        let mut kept: List[Mark] = list.with_capacity(list.len(marks) - gone)
+        for i in gone .. list.len(marks) {
+            list.push(mut kept, marks[i])
+        }
+        marks = take kept
+    }
+}

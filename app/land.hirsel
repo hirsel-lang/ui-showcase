@@ -1,0 +1,327 @@
+// The hill, engraved. It is drawn on a plate of 1600 by 900 that is scaled to cover the window
+// and stands on its bottom edge. Each line is a thin filled shape that swells where the ground
+// falls away from the light, cut into short pieces so a pixel only ever tests a few curves.
+
+pub const PLATE_W: f32 = 1600.0
+
+pub const PLATE_H: f32 = 900.0
+
+const STEP: f32 = 10.0
+
+const SAMPLES: u64 = 161
+
+const PIECE: u64 = 12
+
+const FAR_ROWS: u32 = 40
+
+const NEAR_ROWS: u32 = 24
+
+pub type Layer: key = FarFill | FarLine | NearFill | NearLine
+
+// A registered outline, its unit square `size` wide with its left edge at `x` and its ground
+// at `y`, all on the plate.
+pub type Piece {
+    id: u32,
+    layer: Layer,
+    x: f32,
+    y: f32,
+    size: f32,
+}
+
+// A thing standing on the hill. `kind` is the drawing's first frame.
+pub type Prop {
+    kind: u32,
+    x: f32,
+    y: f32,
+    size: f32,
+    // Where it is in the sway of the wind.
+    phase: f32,
+}
+
+pub type Ram {
+    x: f32,
+    y: f32,
+    size: f32,
+    left: bool,
+    lead: bool,
+}
+
+pub type Land {
+    pieces: List[Piece],
+    trees: List[Prop],
+    grass: List[Prop],
+    rams: List[Ram],
+}
+
+// The near hill's edge against whatever is behind it.
+pub fn brow(x: f32) -> f32 noalloc {
+    let swell = (x - 930.0f32) / 360.0f32
+    612.0f32 -
+        118.0f32 / (1.0f32 + swell * swell) -
+        96.0f32 * num.smooth(1080.0, 1640.0, x)
+        + 34.0f32 * num.smooth(420.0, 0.0, x)
+        + 10.0f32 * num.noise(x / 170.0f32, 0.5, 3)
+}
+
+fn crest(x: f32) -> f32 noalloc {
+    let rise = 40.0f32 * num.smooth(60.0, 420.0, x) + 330.0f32 * num.smooth(380.0, 1420.0, x)
+    rise
+        * (
+            0.52f32
+                + 0.5f32 * num.ridged(x / 190.0f32, 2.5, 11)
+                + 0.16f32 * num.ridged(x / 62.0f32, 7.5, 12)
+        )
+}
+
+// The hill's surface `depth` (0 at the brow, 1 at the window's bottom) down from the brow.
+pub fn ground(x: f32, depth: f32) -> f32 noalloc {
+    let y0 = brow(x)
+    let flat = num.lerp(y0, 910.0f32, depth)
+    flat
+        + 26.0f32
+            * depth
+            * (1.0f32 - depth)
+            * 4.0f32
+            * (num.noise(x / 230.0f32, depth * 5.0f32, 5) - 0.5f32)
+}
+
+// How far sample `k` is into the piece from `i` to `j`. The last one goes a hair further, so
+// that the next piece covers its soft edge and no seam shows.
+fn reach(k: u64, i: u64, j: u64) -> f32 {
+    num.of_u64(k - i) * STEP
+        + if k == j {
+            1.2f32
+        } else {
+            0.0f32
+        }
+}
+
+// Adds the runs of `ys` whose width is above zero as filled strokes.
+fn engrave(
+    mut store: ui_text.outline.OutlineStore,
+    mut land: Land,
+    layer: Layer,
+    ys: List[f32],
+    ws: List[f32],
+) {
+    let mut i = 0u64
+    while i + 1 < SAMPLES {
+        if !num.gt(ws[i], 0.02f32) {
+            i += 1
+            continue
+        }
+        let mut j = i
+        let mut deep = ys[i]
+        while j + 1 < SAMPLES && j - i < PIECE && num.gt(ws[j], 0.02f32) {
+            j += 1
+            deep = num.hi(deep, ys[j])
+        }
+        let wide = num.of_u64(j - i) * STEP
+        let base = deep + 2.0f32
+        let mut pts: List[(f32, f32)] = list.with_capacity((j - i + 1) * 2)
+        for k in i .. j + 1 {
+            let x = reach(k, i, j) / wide
+            list.push(mut pts, (x, (base - ys[k] - ws[k] * 0.5f32) / wide))
+        }
+        for k in i .. j + 1 {
+            let m = j - (k - i)
+            let x = reach(m, i, j) / wide
+            list.push(mut pts, (x, (base - ys[m] + ws[m] * 0.5f32) / wide))
+        }
+        add(mut store, mut land, layer, num.of_u64(i) * STEP, base, wide, pts)
+        i = j
+    }
+}
+
+fn add(
+    mut store: ui_text.outline.OutlineStore,
+    mut land: Land,
+    layer: Layer,
+    x: f32,
+    y: f32,
+    size: f32,
+    pts: List[(f32, f32)],
+) {
+    let n: u32 = int.narrow(list.len(land.pieces))
+    let id = art.LAND + n
+    let mut c: List[ui_text.outline.QuadCurve] = list.new()
+    art.poly(mut c, pts)
+    let _ = ui_text.outline.store_register_icon(mut store, id, c)
+    list.push(mut land.pieces, Piece(id: id, layer: layer, x: x, y: y, size: size))
+}
+
+// Everything under `ys`, in columns that overlap by a hair so no seam shows.
+fn fill(mut store: ui_text.outline.OutlineStore, mut land: Land, layer: Layer, ys: List[f32]) {
+    let mut i = 0u64
+    while i + 1 < SAMPLES {
+        let j = std.order.min(i + PIECE, SAMPLES - 1)
+        let wide = num.of_u64(j - i) * STEP
+        let mut pts: List[(f32, f32)] = [(1.01f32, 0.0f32), (0.0f32, 0.0f32)]
+        for k in i .. j + 1 {
+            list.push(mut pts, (num.of_u64(k - i) * STEP / wide, (PLATE_H + 4.0f32 - ys[k]) / wide))
+        }
+        list.push(mut pts, (1.01f32, (PLATE_H + 4.0f32 - ys[j]) / wide))
+        add(mut store, mut land, layer, num.of_u64(i) * STEP, PLATE_H + 4.0f32, wide, pts)
+        i = j
+    }
+}
+
+fn mountains(mut store: ui_text.outline.OutlineStore, mut land: Land) {
+    let mut rows: List[List[f32]] = list.new()
+    let mut prev: List[f32] = list.new()
+    for i in 0 .. SAMPLES {
+        list.push(mut prev, brow(num.of_u64(i) * STEP) + 6.0f32)
+    }
+    for r in 0 .. FAR_ROWS {
+        let s = (num.of_u32(r) + 1.0f32) / num.of_u32(FAR_ROWS)
+        let mut ys: List[f32] = list.with_capacity(SAMPLES)
+        for i in 0 .. SAMPLES {
+            let x = num.of_u64(i) * STEP
+            let high = crest(x)
+            // Gullies run down the face, drifting sideways as they go.
+            let fold = num.ridged(x / 58.0f32 + s * 1.9f32, s * 1.5f32, 21) - 0.62f32
+            let crag = num.noise(x / 21.0f32 + s * 2.6f32, s * 4.0f32, 22) - 0.5f32
+            let y = brow(x)
+                + 6.0f32 -
+                high * s -
+                high * num.sin(s * 3.1415927f32 * 0.86f32) * (0.30f32 * fold + 0.07f32 * crag)
+            list.push(mut ys, num.lo(y, prev[i] - 0.45f32))
+        }
+        prev = clone(ys)
+        list.push(mut rows, take ys)
+    }
+    fill(mut store, mut land, FarFill, prev)
+    for r in 0 .. list.len(rows) {
+        let mut ws: List[f32] = list.with_capacity(SAMPLES)
+        for i in 0 .. SAMPLES {
+            let a = rows[r][
+                if i == 0 {
+                    0
+                } else {
+                    i - 1
+                }
+            ]
+            let b = rows[r][std.order.min(i + 1, SAMPLES - 1)]
+            let fall = (b - a) / (2.0f32 * STEP)
+            let x = num.of_u64(i) * STEP
+            let shade = num.unit(fall * 0.95f32 + 0.12f32)
+            let w = 0.42f32 + 2.5f32 * shade * shade
+            let thin = num.smooth(6.0, 60.0, crest(x))
+            list.push(mut ws, w * thin)
+        }
+        engrave(mut store, mut land, FarLine, rows[r], ws)
+    }
+}
+
+fn hillside(mut store: ui_text.outline.OutlineStore, mut land: Land) {
+    let mut edge: List[f32] = list.new()
+    for i in 0 .. SAMPLES {
+        list.push(mut edge, brow(num.of_u64(i) * STEP))
+    }
+    fill(mut store, mut land, NearFill, edge)
+    for r in 0 .. NEAR_ROWS {
+        let k = num.of_u32(r) / num.of_u32(NEAR_ROWS)
+        let depth = k * (0.35f32 + 0.65f32 * k)
+        let mut ys: List[f32] = list.with_capacity(SAMPLES)
+        let mut ws: List[f32] = list.with_capacity(SAMPLES)
+        for i in 0 .. SAMPLES {
+            let x = num.of_u64(i) * STEP
+            list.push(mut ys, ground(x, depth))
+            // The hand lifts: lines break off and pick up again, less often near the brow.
+            let lift = num.noise(x / 120.0f32, num.of_u32(r) * 3.7f32, 8)
+            let keep = num.smooth(0.74f32 - 0.32f32 * k, 0.60f32 - 0.32f32 * k, lift)
+            let w = if r == 0 {
+                1.5f32
+            } else {
+                (0.55f32 + 0.5f32 * k) * keep
+            }
+            list.push(mut ws, w)
+        }
+        engrave(mut store, mut land, NearLine, ys, ws)
+    }
+}
+
+fn plant(mut land: Land) {
+    // A treeline along the brow, thicker to the right.
+    for i in 0u64 .. 74 {
+        let x = 20.0f32 + 1570.0f32 * num.pick(i, 61)
+        let wood = num.smooth(0.42, 0.7, num.noise(x / 130.0f32, 1.5, 62))
+        if num.lt(num.pick(i, 63), wood * 0.85f32 + 0.1f32) {
+            let size = 22.0f32 + 26.0f32 * num.pick(i, 64)
+            tree(mut land, i, x, brow(x) + 3.0f32 + 5.0f32 * num.pick(i, 65), size)
+        }
+    }
+    // The near wood in the right corner, and a few strays on the left.
+    for i in 0u64 .. 26 {
+        let u = num.pick(i, 66)
+        let x = 1330.0f32 + 290.0f32 * num.pick(i, 67)
+        let depth = 0.04f32 + 0.36f32 * u * num.smooth(1300.0, 1600.0, x)
+        tree(mut land, i + 100, x, ground(x, depth), 64.0f32 + 120.0f32 * u)
+    }
+    for i in 0u64 .. 7 {
+        let x = 12.0f32 + 330.0f32 * num.pick(i, 68)
+        tree(
+            mut land,
+            i + 200,
+            x,
+            ground(x, 0.05f32 + 0.2f32 * num.pick(i, 69)),
+            50.0f32 + 50.0f32 * num.pick(i, 70),
+        )
+    }
+    std.list.sort(
+        mut land.trees,
+        fn(a: Prop, b: Prop) -> Order {
+            std.order.compare(num.whole(a.y), num.whole(b.y))
+        },
+    )
+    for i in 0u64 .. 60 {
+        let x = 1600.0f32 * num.pick(i, 71)
+        let depth = 0.08f32 + 0.88f32 * num.pick(i, 72)
+        let k: u32 = int.narrow(i % 4)
+        list.push(
+            mut land.grass,
+            Prop(
+                kind: art.GRASS + k * art.LEANS,
+                x: x,
+                y: ground(x, depth),
+                size: 7.0f32 + 13.0f32 * depth,
+                phase: num.pick(i, 73),
+            ),
+        )
+    }
+    // The old flock: they have seen this before.
+    let spots: List[
+        (f32, f32, f32, bool),
+    ] = [
+        (640.0f32, 0.05f32, 17.0f32, false),
+        (690.0f32, 0.09f32, 20.0f32, true),
+        (1010.0f32, 0.03f32, 16.0f32, true),
+        (1090.0f32, 0.07f32, 20.0f32, false),
+        (1215.0f32, 0.05f32, 18.0f32, true),
+        (860.0f32, 0.05f32, 18.0f32, false),
+        (1265.0f32, 0.17f32, 30.0f32, false),
+    ]
+    for i in 0 .. list.len(spots) {
+        let (x, depth, size, left) = spots[i]
+        list.push(
+            mut land.rams,
+            Ram(x: x, y: ground(x, depth), size: size, left: left, lead: i == 6),
+        )
+    }
+}
+
+fn tree(mut land: Land, i: u64, x: f32, y: f32, size: f32) {
+    let k = num.whole(num.pick(i, 74) * 4.99f32 - 0.5f32)
+    list.push(
+        mut land.trees,
+        Prop(kind: art.TREE + k * art.LEANS, x: x, y: y, size: size, phase: x / 260.0f32),
+    )
+}
+
+pub fn land_new(mut store: ui_text.outline.OutlineStore) -> Land {
+    let mut land = Land(pieces: list.new(), trees: list.new(), grass: list.new(), rams: list.new())
+    mountains(mut store, mut land)
+    hillside(mut store, mut land)
+    plant(mut land)
+    land
+}

@@ -1,0 +1,174 @@
+// Plays the app through the same root a window drives: pointer events in, pixels out.
+
+type Msg = good_fences.play.Msg
+
+pub type Player {
+    rr: ui_core.root.RenderRoot[good_fences.play.Msg],
+    st: good_fences.play.State,
+    now: f64,
+}
+
+pub fn faces(dir: Dir) -> List[Bytes] waits {
+    let mut out: List[Bytes] = list.new()
+    for name in ["Geist-Regular.ttf", "Geist-SemiBold.ttf", "Geist-Black.ttf"] {
+        let mut raw: Bytes = list.new()
+        let _ = std.file.read(dir, mut raw, name)
+        list.push(mut out, take raw)
+    }
+    out
+}
+
+pub fn player_new(w: f32, h: f32, scale: f32, take fonts: List[Bytes]) -> Player {
+    let mut rr: ui_core.root.RenderRoot[good_fences.play.Msg] = ui_core.root.root_new(w, h, scale)
+    let mut ids: List[u32] = list.new()
+    for take f in take fonts {
+        list.push(
+            mut ids,
+            match ui_text.text.register_ttf(mut rr.fonts, take f) {
+                Ok(id) => id,
+                Error(_) => 0,
+            },
+        )
+    }
+    let fonts = if list.len(ids) == 3 {
+        good_fences.play.Fonts(regular: ids[0], semi: ids[1], black: ids[2])
+    } else {
+        good_fences.play.Fonts(regular: 0, semi: 0, black: 0)
+    }
+    let mut st = good_fences.app.open_with(mut rr, fonts)
+    st.dials.drawn_by = "the CPU"
+    let v = good_fences.app.picture(st, mut rr)
+    ui_core.root.set_view(mut rr, take v)
+    Player(rr: take rr, st: take st, now: 0.0)
+}
+
+// One frame, a sixtieth of a second on.
+pub fn frame(mut p: Player) {
+    p.now += 1.0 / 60.0
+    ui_core.root.tick(mut p.rr, p.now)
+    let sigs = ui_core.root.drain_signals(mut p.rr)
+    for take s in take sigs {
+        let _ = good_fences.play.on_signal(mut p.st, mut p.rr, take s)
+    }
+    let _ = good_fences.app.turn(mut p.st, mut p.rr, true)
+    let ns: Result[u64, FloatError] = float.to_int(p.now * 1000000000.0)
+    match ns {
+        Ok(t) => {
+            good_fences.dials.shown(mut p.st.dials, p.rr, t, 0)
+        },
+        Error(_) => {},
+    }
+}
+
+pub fn frames(mut p: Player, n: u64) {
+    for _ in 0 .. n {
+        frame(mut p)
+    }
+}
+
+pub fn point(mut p: Player, x: f32, y: f32) {
+    ui_core.root.handle_pointer_event(mut p.rr, PointerMove(x: x, y: y))
+}
+
+pub fn press(mut p: Player, x: f32, y: f32) {
+    point(mut p, x, y)
+    ui_core.root.handle_pointer_event(
+        mut p.rr,
+        PointerDown(x: x, y: y, button: 0, mods: 0, clicks: 1),
+    )
+}
+
+pub fn release(mut p: Player, x: f32, y: f32) {
+    ui_core.root.handle_pointer_event(mut p.rr, PointerUp(x: x, y: y, button: 0, mods: 0))
+}
+
+pub fn click(mut p: Player, x: f32, y: f32) {
+    press(mut p, x, y)
+    frame(mut p)
+    release(mut p, x, y)
+    frame(mut p)
+}
+
+pub fn middle(p: Player, key: u64) -> Option[(f32, f32)] {
+    match ui_core.root.rect_of_key(p.rr, key) {
+        Some(r) => Some((r.x + r.w * 0.5f32, r.y + r.h * 0.5f32)),
+        None => None,
+    }
+}
+
+pub fn click_key(mut p: Player, key: u64) -> bool {
+    match middle(p, key) {
+        Some((x, y)) => {
+            click(mut p, x, y)
+            true
+        },
+        None => false,
+    }
+}
+
+// Walks the pointer round behind `kind` and pushes it at the gate, as a hand would. Returns
+// whether it went in within `most` frames.
+pub fn herd(mut p: Player, kind: u64, most: u64) -> bool {
+    for _ in 0 .. most {
+        if p.st.field.critters[kind].mode == Home {
+            return true
+        }
+        let c = p.st.field.critters[kind]
+        let pen = p.st.field.pen
+        let cy = c.y - c.h * 0.5f32
+        let gx = pen.gate_x
+        let gy = pen.gate_y
+        let ax = c.x - gx
+        let ay = cy - gy
+        let far = good_fences.num.hi(good_fences.num.hypot(ax, ay), 1.0f32)
+        let (hx, hy) = (ax / far, ay / far)
+        let tx = c.x + hx * (c.w * 0.5f32 + 40.0f32)
+        let ty = cy + hy * 80.0f32
+        let mx = p.rr.mouse_pos.x
+        let my = p.rr.mouse_pos.y
+        // On the gate's side of it: go wide first, if there is room to.
+        let side = (mx - c.x) * hx + (my - cy) * hy
+        let (wx, wy) = if !pen.below && float.lt(side, 0.0f32) {
+            let bend = if float.lt((mx - c.x) * -hy + (my - cy) * hx, 0.0f32) {
+                -1.0f32
+            } else {
+                1.0f32
+            }
+            (c.x - hy * bend * 230.0f32, cy + hx * bend * 170.0f32)
+        } else {
+            (tx, ty)
+        }
+        let dx = wx - mx
+        let dy = wy - my
+        let d = good_fences.num.hi(good_fences.num.hypot(dx, dy), 1.0f32)
+        let hop = good_fences.num.lo(
+            d,
+            if pen.below {
+                14.0f32
+            } else {
+                9.0f32
+            },
+        )
+        point(
+            mut p,
+            good_fences.num.clamp(mx + dx / d * hop, 2.0f32, p.st.field.w - 2.0f32),
+            good_fences.num.clamp(my + dy / d * hop, 2.0f32, p.st.field.h - 2.0f32),
+        )
+        frame(mut p)
+    }
+    p.st.field.critters[kind].mode == Home
+}
+
+pub fn picture(mut p: Player) -> ui_test.raster.FrameBuffer {
+    ui_core.root.redraw(mut p.rr)
+    let s = p.rr.scale_factor
+    ui_test.raster.render_scene_with_images(
+        p.rr.scene,
+        p.rr.fonts.outlines,
+        p.rr.images,
+        good_fences.num.whole(p.rr.viewport.w * s),
+        good_fences.num.whole(p.rr.viewport.h * s),
+        s,
+        good_fences.scene.backdrop(p.st),
+    )
+}

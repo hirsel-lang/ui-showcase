@@ -1,0 +1,98 @@
+// What the panel in the corner measures. A host reports each frame it shows; the numbers
+// people read change twice a second, the strip of frame times with every frame.
+
+pub const STRIP: u64 = 48
+
+pub type Dials {
+    open: bool,
+    // What draws the window, as the host names it.
+    drawn_by: String,
+    meter: ui_core.fps.FpsMeter,
+    last_ns: u64,
+    // The latest gaps between frames in milliseconds, oldest first.
+    gaps: List[f32],
+    // Over the half second being measured.
+    frames: u64,
+    work_ns: u64,
+    longest_ns: u64,
+    // As last read out.
+    work_ms: f32,
+    longest_ms: f32,
+    shapes: u32,
+    laid_out: u64,
+    painted: u64,
+    copied: u64,
+    // Load to try: more rams on the hill.
+    rams: u32,
+    // Draws how near the dog is felt and how frightened each of them is.
+    nerves: bool,
+}
+
+pub fn dials_new() -> Dials {
+    Dials(
+        open: false,
+        drawn_by: "",
+        meter: ui_core.fps.meter_new(),
+        last_ns: 0,
+        gaps: list.new(),
+        frames: 0,
+        work_ns: 0,
+        longest_ns: 0,
+        work_ms: 0.0f32,
+        longest_ms: 0.0f32,
+        shapes: 0,
+        laid_out: 0,
+        painted: 0,
+        copied: 0,
+        rams: 0,
+        nerves: false,
+    )
+}
+
+pub fn flip(mut d: Dials) {
+    d.open = !d.open
+    ui_core.fps.toggle(mut d.meter)
+    d.last_ns = 0
+    d.frames = 0
+    d.work_ns = 0
+    d.longest_ns = 0
+    list.clear(mut d.gaps)
+}
+
+fn millis(ns: u64) -> f32 noalloc {
+    num.of_u64(ns / 1000) / 1000.0f32
+}
+
+// One frame was shown at `now_ns`, after `work_ns` of the app's own time.
+pub fn shown[Msg](mut d: Dials, rr: ui_core.root.RenderRoot[Msg], now_ns: u64, work_ns: u64) {
+    if !d.open {
+        return
+    }
+    if d.last_ns > 0 && now_ns > d.last_ns {
+        if list.len(d.gaps) >= STRIP {
+            let mut kept: List[f32] = list.with_capacity(STRIP)
+            for i in 1 .. list.len(d.gaps) {
+                list.push(mut kept, d.gaps[i])
+            }
+            d.gaps = take kept
+        }
+        list.push(mut d.gaps, millis(now_ns - d.last_ns))
+    }
+    d.last_ns = now_ns
+    d.frames += 1
+    d.work_ns += work_ns
+    d.longest_ns = std.order.max(d.longest_ns, work_ns)
+    let first = d.shapes == 0
+    let read = ui_core.fps.record_frame(mut d.meter, now_ns)
+    if read || first || d.frames >= 240 {
+        d.work_ms = millis(d.work_ns / d.frames)
+        d.longest_ms = millis(d.longest_ns)
+        d.shapes = ui_core.scene.scene_instance_count(rr.scene)
+        d.laid_out = rr.stats.layout_nodes
+        d.painted = rr.stats.painted_nodes
+        d.copied = rr.stats.reused_fragments
+        d.frames = 0
+        d.work_ns = 0
+        d.longest_ns = 0
+    }
+}

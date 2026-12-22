@@ -1,0 +1,106 @@
+// Good Fences in a page, compiled to WebAssembly and stepped by the library's web runtime.
+
+pub type Page {
+    host: ui_host_web.protocol.WebHostState,
+    root: ui_core.root.RenderRoot[good_fences.play.Msg],
+    st: good_fences.play.State,
+    moving: bool,
+    fresh: bool,
+    spent_ns: u64,
+}
+
+pub fn open(width: f32, height: f32, scale: f32) -> Page {
+    let host = ui_host_web.protocol.host_new(width, height, scale, good_fences.app.TITLE)
+    let mut root: ui_core.root.RenderRoot[
+        good_fences.play.Msg,
+    ] = ui_core.root.root_new(host.width, host.height, host.scale)
+    let st = good_fences.app.open_with(
+        mut root,
+        good_fences.play.Fonts(regular: 0, semi: 0, black: 0),
+    )
+    Page(host: take host, root: take root, st: take st, moving: false, fresh: true, spent_ns: 0)
+}
+
+// What draws the page, for the panel.
+pub fn drawn_with(mut page: Page, take name: String) {
+    page.st.dials.drawn_by = take name
+}
+
+pub fn stage_font_chunk(mut page: Page, chunk: Bytes) -> u64 {
+    ui_host_web.protocol.stage_font_chunk(mut page.host, chunk)
+}
+
+// The faces come in the order regular, semi-bold, black.
+pub fn commit_font(mut page: Page, slot: u32) -> u32 {
+    let raw = ui_host_web.protocol.take_staged_font(mut page.host)
+    let id = match ui_text.text.register_ttf(mut page.root.fonts, take raw) {
+        Ok(id) => id,
+        Error(_) => 0,
+    }
+    if slot == 0 {
+        page.st.fonts.regular = id
+    } else if slot == 1 {
+        page.st.fonts.semi = id
+    } else {
+        page.st.fonts.black = id
+    }
+    page.fresh = true
+    id
+}
+
+fn nanos(ms: f64) -> u64 {
+    let r: Result[u64, FloatError] = float.to_int(float.round(ms * 1000000.0))
+    match r {
+        Ok(v) => v,
+        Error(_) => 0,
+    }
+}
+
+// How long the last step took: a machine has no clock of its own.
+pub fn spent(mut page: Page, ms: f64) {
+    page.spent_ns = nanos(ms)
+}
+
+pub fn step(
+    mut page: Page,
+    take events: List[ui_host_web.protocol.WebEvent],
+    now_ms: f64,
+) -> ui_host_web.protocol.WebFrame {
+    ui_core.root.tick(mut page.root, now_ms / 1000.0)
+    for take ev in take events {
+        let _ = ui_host_web.protocol.dispatch_event(mut page.host, mut page.root, take ev)
+    }
+    let mut touched = page.moving || page.fresh
+    page.fresh = false
+    let sigs = ui_core.root.drain_signals(mut page.root)
+    for take s in take sigs {
+        match good_fences.play.on_signal(mut page.st, mut page.root, take s) {
+            None => {
+                touched = true
+            },
+            Some(other) => {
+                ui_host_web.protocol.handle_host_signal(mut page.host, take other)
+            },
+        }
+    }
+    page.moving = good_fences.app.turn(mut page.st, mut page.root, touched)
+    let mut frame = ui_host_web.protocol.build_frame(
+        mut page.host,
+        mut page.root,
+        good_fences.scene.backdrop(page.st),
+        false,
+    )
+    if frame.rendered {
+        good_fences.dials.shown(mut page.st.dials, page.root, nanos(now_ms), page.spent_ns)
+    }
+    let more = list.len(page.root.signals) > 0
+    frame.wants_frames = page.moving || more || ui_core.root.in_motion(page.root)
+    frame.cursor = page.host.cursor
+    frame.title = clone(page.host.title)
+    frame.ime_active = page.host.ime_active
+    frame.ime_x = page.host.ime_x
+    frame.ime_y = page.host.ime_y
+    frame.ime_w = page.host.ime_w
+    frame.ime_h = page.host.ime_h
+    frame
+}

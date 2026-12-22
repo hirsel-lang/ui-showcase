@@ -1,0 +1,227 @@
+// The panel in the corner: closed, a small button; open, what each frame costs and two ways
+// to look closer.
+
+const WIDE: f32 = 236.0
+
+type Node = ui_core.vnode.Element[play.Msg]
+
+fn tenths(v: f32) -> String {
+    let n = num.whole(v * 10.0f32)
+    "\(n / 10).\(n % 10)"
+}
+
+fn grouped(n: u64) -> String {
+    let mut s = string.new()
+    if n >= 1000 {
+        std.string.push_uint(mut s, n / 1000, 10, 1, '0')
+        string.push(mut s, ",")
+        std.string.push_uint(mut s, n % 1000, 10, 3, '0')
+    } else {
+        std.string.push_uint(mut s, n, 10, 1, '0')
+    }
+    s
+}
+
+fn row(st: play.State, pal: palette.Palette, take name: String, take value: String) -> Node {
+    ui_core.vnode.row(
+        [H(20.0), JustifyContent(JustifyBetween), AlignItems(AlignCenter)],
+        [
+            ui_core.vnode.text_v(
+                take name,
+                [FontSize(12.0), FontId(st.fonts.regular), TextColor(pal.body), NoWrap],
+            ),
+            ui_core.vnode.text_v(
+                take value,
+                [FontSize(12.0), FontId(st.fonts.semi), TextColor(pal.ink), NoWrap],
+            ),
+        ],
+    )
+}
+
+// The last frames as bars, a full bar being a thirtieth of a second.
+fn strip(st: play.State, pal: palette.Palette) -> Node {
+    let mut bars: List[Node] = list.with_capacity(dials.STRIP)
+    for gap in st.dials.gaps {
+        let late = num.gt(gap, 20.0f32)
+        list.push(
+            mut bars,
+            ui_core.vnode.box_v(
+                [
+                    W(3.0),
+                    H(num.clamp(gap / 33.3f32 * 30.0f32, 1.0f32, 30.0f32)),
+                    Bg(
+                        if late {
+                            pal.sun
+                        } else {
+                            pal.ridge
+                        },
+                    ),
+                ],
+                list.new(),
+            ),
+        )
+    }
+    ui_core.vnode.row(
+        [H(30.0), Gap(1.0), AlignItems(AlignEnd), JustifyContent(JustifyEnd), SemHidden],
+        take bars,
+    )
+}
+
+fn pick(st: play.State, pal: palette.Palette, i: u64, rams: u32) -> Node {
+    let on = st.dials.rams == rams
+    ui_core.vnode.named(
+        ui_core.vnode.button(
+            ui_core.vnode.key_indexed("rams", i),
+            grouped(int.widen(rams)),
+            [
+                WGrow(1.0),
+                H(24.0),
+                Radius(3.0),
+                Border(
+                    width: 1.0,
+                    color: if on {
+                        pal.ink
+                    } else {
+                        pal.rule
+                    },
+                ),
+                Bg(pal.card),
+                TextColor(
+                    if on {
+                        pal.ink
+                    } else {
+                        pal.mute
+                    },
+                ),
+                FontSize(12.0),
+                FontId(
+                    if on {
+                        st.fonts.semi
+                    } else {
+                        st.fonts.regular
+                    },
+                ),
+                AlignItems(AlignCenter),
+                JustifyContent(JustifyCenter),
+                SemPressed(on),
+            ],
+            [Border(width: 1.0, color: pal.mute)],
+            Rams(rams),
+        ), "\(rams) more rams",
+    )
+}
+
+fn inside(st: play.State, pal: palette.Palette, th: ui_widgets.theme.Theme) -> List[Node] {
+    let mut rows: List[
+        Node,
+    ] = [
+        ui_core.vnode.row(
+            [H(34.0), Gap(5.0), AlignItems(AlignEnd)],
+            [
+                ui_core.vnode.text_v(
+                    grouped(st.dials.meter.fps),
+                    [FontSize(28.0), FontId(st.fonts.black), TextColor(pal.ink), NoWrap],
+                ),
+                ui_core.vnode.text_v(
+                    "frames a second",
+                    [
+                        FontSize(12.0),
+                        FontId(st.fonts.regular),
+                        TextColor(pal.mute),
+                        NoWrap,
+                        Offset(x: 0.0, y: -4.0),
+                    ],
+                ),
+            ],
+        ),
+        strip(st, pal),
+        ui_core.vnode.box_v([H(6.0)], list.new()),
+        row(st, pal, "App time a frame", "\(tenths(st.dials.work_ms)) ms"),
+        row(st, pal, "Slowest lately", "\(tenths(st.dials.longest_ms)) ms"),
+        row(st, pal, "Shapes on screen", grouped(int.widen(st.dials.shapes))),
+        row(st, pal, "Parts laid out", grouped(st.dials.laid_out)),
+        row(st, pal, "Parts redrawn", grouped(st.dials.painted)),
+        row(st, pal, "Parts reused", grouped(st.dials.copied)),
+        row(st, pal, "Drawn with", string.from(st.dials.drawn_by)),
+    ]
+    if st.phase != Office {
+        list.push(
+            mut rows,
+            row(st, pal, "The dog has run", "\(num.whole(st.field.dog.ran / 48.0f32)) m"),
+        )
+        list.push(mut rows, ui_core.vnode.box_v([H(8.0)], list.new()))
+        list.push(mut rows, row(st, pal, "More rams", ""))
+        list.push(
+            mut rows,
+            ui_core.vnode.row(
+                [Gap(6.0)],
+                [pick(st, pal, 0, 0), pick(st, pal, 1, 100), pick(st, pal, 2, 1000)],
+            ),
+        )
+        list.push(mut rows, ui_core.vnode.box_v([H(8.0)], list.new()))
+        list.push(
+            mut rows,
+            ui_core.vnode.row(
+                [H(26.0), JustifyContent(JustifyBetween), AlignItems(AlignCenter)],
+                [
+                    ui_core.vnode.text_v(
+                        "Show their nerves",
+                        [FontSize(12.0), FontId(st.fonts.regular), TextColor(pal.body), NoWrap],
+                    ),
+                    ui_widgets.controls.toggle_switch(
+                        th,
+                        play.KEY_NERVES,
+                        "Show their nerves",
+                        st.dials.nerves,
+                        Nerves,
+                    ),
+                ],
+            ),
+        )
+    }
+    rows
+}
+
+pub fn corner(st: play.State, pal: palette.Palette, th: ui_widgets.theme.Theme) -> Node {
+    let open = st.dials.open
+    let body: List[Node] = if open {
+        inside(st, pal, th)
+    } else {
+        list.new()
+    }
+    let (dx, dy) = if st.field.pen.below {
+        (18.0f32, 20.0f32)
+    } else {
+        (16.0f32, 16.0f32)
+    }
+    ui_core.vnode.overlay(
+        play.KEY_PANEL,
+        ui_core.vnode.spec_top(AnchorTopRight, AnchorTopRight, -dx, dy, 50),
+        [
+            W(
+                if open {
+                    WIDE
+                } else {
+                    84.0f32
+                },
+            ),
+            Bg(pal.card),
+            Border(width: 1.0, color: pal.rule),
+            Radius(4.0),
+            Clip,
+            BlockMouse,
+        ],
+        ui_widgets.disclosure.collapsible(
+            th,
+            play.KEY_PANEL + 100,
+            ui_widgets
+                .disclosure
+                .ghost(ui_widgets
+                .disclosure
+                .arrow_at_end(ui_widgets.disclosure.trigger("Stats", open))),
+            Panel,
+            list.new(),
+            take body,
+        ),
+    )
+}

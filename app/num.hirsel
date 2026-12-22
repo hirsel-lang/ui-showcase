@@ -1,0 +1,102 @@
+// Short names for f32 arithmetic, and the noise the hill is drawn from.
+
+pub fn lt(a: f32, b: f32) -> bool noalloc {
+    float.lt(a, b)
+}
+
+pub fn gt(a: f32, b: f32) -> bool noalloc {
+    float.gt(a, b)
+}
+
+pub fn lo(a: f32, b: f32) -> f32 noalloc {
+    std.float.min_f32(a, b)
+}
+
+pub fn hi(a: f32, b: f32) -> f32 noalloc {
+    std.float.max_f32(a, b)
+}
+
+pub fn clamp(x: f32, a: f32, b: f32) -> f32 noalloc {
+    std.float.clamp(x, a, b)
+}
+
+pub fn unit(x: f32) -> f32 noalloc {
+    std.float.clamp(x, 0.0f32, 1.0f32)
+}
+
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 noalloc {
+    a + (b - a) * t
+}
+
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 noalloc {
+    let t = unit((x - a) / (b - a))
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+pub fn sin(x: f32) -> f32 noalloc {
+    float.narrow(std.float.sin(float.widen(x)))
+}
+
+pub fn cos(x: f32) -> f32 noalloc {
+    float.narrow(std.float.cos(float.widen(x)))
+}
+
+pub fn hypot(x: f32, y: f32) -> f32 noalloc {
+    float.sqrt(x * x + y * y)
+}
+
+pub fn of_u32(n: u32) -> f32 noalloc {
+    float.from_int(n)
+}
+
+pub fn of_u64(n: u64) -> f32 noalloc {
+    float.from_int(n)
+}
+
+// The nearest whole number, 0 for a negative one.
+pub fn whole(x: f32) -> u32 noalloc {
+    let r: Result[u32, FloatError] = float.to_int(float.round(hi(x, 0.0f32)))
+    match r {
+        Ok(n) => n,
+        Error(_) => 0,
+    }
+}
+
+fn cell(x: f32) -> u32 noalloc {
+    whole(float.floor(x) + 4096.0f32)
+}
+
+// 0..1, the same for the same three numbers.
+pub fn hash(a: u32, b: u32, seed: u32) -> f32 noalloc {
+    let mut h = int.wrapping_add(
+        int.wrapping_mul(a, 0x8DA6B343u32),
+        int.wrapping_add(int.wrapping_mul(b, 0xD8163841u32), int.wrapping_mul(seed, 0xCB1AB31Fu32)),
+    )
+    h = int.wrapping_mul(h ^ (h >> 15), 0x2C1B3C6Du32)
+    h = int.wrapping_mul(h ^ (h >> 12), 0x297A2D39u32)
+    h = h ^ (h >> 15)
+    of_u32(h >> 8) / 16777216.0f32
+}
+
+pub fn pick(i: u64, seed: u32) -> f32 noalloc {
+    let n: u32 = int.narrow(i)
+    hash(n, 7, seed)
+}
+
+// Smooth noise in 0..1 with features one unit across.
+pub fn noise(x: f32, y: f32, seed: u32) -> f32 noalloc {
+    let cx = cell(x)
+    let cy = cell(y)
+    let fx: f32 = x - float.floor(x)
+    let fy: f32 = y - float.floor(y)
+    let ux = fx * fx * (3.0f32 - 2.0f32 * fx)
+    let uy = fy * fy * (3.0f32 - 2.0f32 * fy)
+    let a = lerp(hash(cx, cy, seed), hash(cx + 1, cy, seed), ux)
+    let b = lerp(hash(cx, cy + 1, seed), hash(cx + 1, cy + 1, seed), ux)
+    lerp(a, b, uy)
+}
+
+// Noise folded into sharp crests at 1.
+pub fn ridged(x: f32, y: f32, seed: u32) -> f32 noalloc {
+    1.0f32 - float.abs(2.0f32 * noise(x, y, seed) - 1.0f32)
+}

@@ -1,0 +1,112 @@
+// Plays a whole round with no window and writes what it looked like under `out/`.
+//
+// `fence_check [tall] [N...]`: a phone's shape instead of a desk's, and only pictures N.
+
+pub type ShotError = CannotWrite | CannotRead
+
+fn shot(
+    mut p: drive.Player,
+    out_dir: Dir,
+    name: String,
+    wanted: bool,
+) -> Result[(), ShotError] waits {
+    if !wanted {
+        return Ok(())
+    }
+    let fb = drive.picture(mut p)
+    match std.file.write(out_dir, name, ui_test.png.encode_rgba(fb)) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(CannotWrite),
+    }
+}
+
+fn among(only: List[String], n: String) -> bool {
+    if list.len(only) == 0 {
+        return true
+    }
+    for o in only {
+        if o == n {
+            return true
+        }
+    }
+    false
+}
+
+fn say(out: Stdout, take line: String) waits {
+    string.push(mut line, "\n")
+    let _ = stdout.write(out, line)
+}
+
+pub fn main(
+    out: Stdout,
+    argv: Args,
+    out_dir: Dir,
+    fonts_root: Dir,
+    clock: Clock,
+) -> Result[(), ShotError] waits {
+    let mut small = false
+    let mut only: List[String] = list.new()
+    for i in 0 .. args.len(argv) {
+        match args.get(argv, i) {
+            Some(word) => {
+                if word == "tall" {
+                    small = true
+                } else {
+                    list.push(mut only, string.from(word))
+                }
+            },
+            None => {},
+        }
+    }
+    let (w, h, scale) = if small {
+        (390.0f32, 844.0f32, 2.0f32)
+    } else {
+        (good_fences.app.W, good_fences.app.H, 1.5f32)
+    }
+    let tag = if small {
+        "tall-"
+    } else {
+        "wide-"
+    }
+    let mut p = drive.player_new(w, h, scale, drive.faces(fonts_root))
+    drive.frames(mut p, 3)
+    shot(mut p, out_dir, "\(tag)1-office.png", among(only, "1"))?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_KEEP)
+    drive.frames(mut p, 24)
+    shot(mut p, out_dir, "\(tag)2-breaking.png", among(only, "2"))?
+    drive.frames(mut p, 40)
+    shot(mut p, out_dir, "\(tag)3-out.png", among(only, "3"))?
+    drive.frames(mut p, 150)
+    shot(mut p, out_dir, "\(tag)4-hill.png", among(only, "4"))?
+    let t0 = host.mono_ns(clock)
+    drive.frames(mut p, 60)
+    let t1 = host.mono_ns(clock)
+    say(out, "us a frame, built and laid out: \((t1 - t0) / 60000)")
+    let _ = drive.click_key(mut p, good_fences.play.panel_button())
+    p.st.dials.nerves = true
+    p.st.dials.rams = 1000
+    drive.frames(mut p, 60)
+    shot(mut p, out_dir, "\(tag)8-stats.png", among(only, "8"))?
+    let t2 = host.mono_ns(clock)
+    drive.frames(mut p, 60)
+    let t3 = host.mono_ns(clock)
+    say(out, "us a frame with 1000 more rams: \((t3 - t2) / 60000)")
+    p.st.dials.nerves = false
+    p.st.dials.rams = 0
+    let _ = drive.click_key(mut p, good_fences.play.panel_button())
+    let mut order = 0u64
+    for kind in 0u64 .. 8 {
+        let ok = drive.herd(mut p, kind, 900)
+        say(out, "\(kind): \(ok) at \(p.now)")
+        order += 1
+        if order == 4 {
+            shot(mut p, out_dir, "\(tag)5-half.png", among(only, "5"))?
+        }
+    }
+    let _ = drive.herd(mut p, 7, 900)
+    drive.frames(mut p, 10)
+    shot(mut p, out_dir, "\(tag)6-all-home.png", among(only, "6"))?
+    let _ = drive.click_key(mut p, good_fences.play.KEY_OK)
+    drive.frames(mut p, 60)
+    shot(mut p, out_dir, "\(tag)7-done.png", among(only, "7"))
+}

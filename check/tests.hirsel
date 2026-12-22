@@ -1,0 +1,55 @@
+// The round a person plays, on a desk and on a phone: every control out, herded home by the
+// pointer, the Time slider dragged to midnight, and OK pressed.
+
+// How bright the sky is, 0 to 255, at the middle of the window's top edge.
+fn sky(mut p: drive.Player) -> u32 {
+    let fb = drive.picture(mut p)
+    let at: u64 = int.widen(fb.width * 4 + fb.width / 2)
+    let r: u32 = int.widen(fb.pixels[at * 4])
+    let g: u32 = int.widen(fb.pixels[at * 4 + 1])
+    let b: u32 = int.widen(fb.pixels[at * 4 + 2])
+    (r + g + b) / 3
+}
+
+fn round(fonts: Dir, w: f32, h: f32) waits {
+    let mut p = drive.player_new(w, h, 1.0f32, drive.faces(fonts))
+    drive.frames(mut p, 3)
+    assert(drive.click_key(mut p, good_fences.play.KEY_KEEP))
+    drive.frames(mut p, 210)
+    assert(p.st.field.critters[0].mode != Home)
+    for kind in 0u64 .. 8 {
+        assert(drive.herd(mut p, kind, 900))
+    }
+    drive.frames(mut p, 40)
+    let day = sky(mut p)
+    let r = match ui_core.root.rect_of_key(p.rr, good_fences.play.KEY_HOUR) {
+        Some(r) => r,
+        None => fail("the Time slider is in the window"),
+    }
+    let y = r.y + r.h * 0.5f32
+    drive.press(mut p, r.x + r.w * 0.6f32, y)
+    for i in 0u64 .. 13 {
+        drive.point(mut p, r.x + r.w * (0.6f32 - good_fences.num.of_u64(i) * 0.06f32), y)
+        drive.frame(mut p)
+    }
+    drive.release(mut p, r.x - 20.0f32, y)
+    drive.frames(mut p, 30)
+    let night = sky(mut p)
+    if day < 200 || night > 60 {
+        fail("the sky went from \(day) to \(night) at \(p.st.hour)")
+    }
+
+    assert(drive.click_key(mut p, good_fences.play.KEY_OK))
+    drive.frames(mut p, 30)
+    assert(p.st.phase == Done)
+}
+
+@test
+fn a_round_on_a_desk(fonts: Dir) waits {
+    round(fonts, good_fences.app.W, good_fences.app.H)
+}
+
+@test
+fn a_round_on_a_phone(fonts: Dir) waits {
+    round(fonts, 390.0f32, 844.0f32)
+}

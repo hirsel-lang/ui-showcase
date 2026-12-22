@@ -1,0 +1,724 @@
+// Herding, with nothing drawn. Lengths are window points, times seconds, and a critter's
+// place is where its feet meet the ground. The same steps always give the same run.
+
+pub const TIME: u64 = 0
+
+pub const WIND: u64 = 1
+
+pub const GRAVITY: u64 = 2
+
+pub const LEGS: u64 = 3
+
+pub const DYE: u64 = 4
+
+pub const WOOL: u64 = 5
+
+pub const NAME: u64 = 6
+
+pub const OK: u64 = 7
+
+pub const COUNT: u64 = 8
+
+pub const STEP: f32 = 0.008333333
+
+const FLEE: f32 = 150.0
+
+const WALK: f32 = 250.0
+
+const DOG_SPEED: f32 = 900.0
+
+pub type Mode: key =
+// In its row of the window.
+    Home
+    // In the air between two places.
+    | Leaping
+    | Loose
+    | Held
+    // On its way through the gate.
+    | Entering
+
+pub type Critter {
+    mode: Mode,
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    w: f32,
+    h: f32,
+    left: bool,
+    // How far through its stride, in steps.
+    gait: f32,
+    // 0 grazing to 1 in a panic.
+    scare: f32,
+    // Height above the ground.
+    lift: f32,
+    rise: f32,
+    // Seconds in this mode.
+    t: f32,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+}
+
+pub type Pen {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    row: f32,
+    // The middle of the gate, on the pen's edge.
+    gate_x: f32,
+    gate_y: f32,
+    gate_half: f32,
+    // In the bottom edge of a tall window's pen, else in the right edge.
+    below: bool,
+}
+
+pub type Weather {
+    wind: f32,
+    gravity: bool,
+    legs: u32,
+    night: f32,
+}
+
+pub type Event =
+    Penned(u64)
+    | Escaped(u64)
+    // The last button is not going in while others are out.
+    | Balked
+    | Landed(x: f32, y: f32)
+
+pub type Dog {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    left: bool,
+    gait: f32,
+    // Where the pointer wants it.
+    to_x: f32,
+    to_y: f32,
+    // Seconds since it last barked.
+    barked: f32,
+    // How far it has run.
+    ran: f32,
+}
+
+pub type Field {
+    w: f32,
+    h: f32,
+    pen: Pen,
+    top: f32,
+    critters: List[Critter],
+    dog: Dog,
+    // Whether the button has had its one last jump.
+    jumped: bool,
+    balked: f32,
+    // How long this has been going on: they give in a little as it does.
+    patience: f32,
+    t: f32,
+    events: List[Event],
+}
+
+pub fn size(kind: u64) -> (f32, f32) noalloc {
+    if kind == TIME || kind == WIND {
+        (206.0f32, 36.0f32)
+    } else if kind == GRAVITY {
+        (58.0f32, 34.0f32)
+    } else if kind == LEGS {
+        (106.0f32, 34.0f32)
+    } else if kind == DYE {
+        (126.0f32, 34.0f32)
+    } else if kind == WOOL {
+        (178.0f32, 38.0f32)
+    } else if kind == NAME {
+        (178.0f32, 38.0f32)
+    } else {
+        (86.0f32, 36.0f32)
+    }
+}
+
+pub const TITLE: f32 = 44.0
+
+pub const CHECK: f32 = 46.0
+
+pub const FOOT: f32 = 54.0
+
+// The pen in a window `w` by `h`: a dialog in the middle at `open` 0, out of the way at 1.
+pub fn pen_at(w: f32, h: f32, open: f32) -> Pen noalloc {
+    let below = float.lt(w, 760.0f32)
+    let pw = num.lo(w - 24.0f32, 388.0f32)
+    let room = if below {
+        h * 0.47f32
+    } else {
+        h - 44.0f32
+    }
+    let row = num.clamp((room - TITLE - CHECK - FOOT) / 7.0f32, 34.0f32, 48.0f32)
+    let ph = TITLE + 7.0f32 * row + CHECK + FOOT
+    let x0 = (w - pw) * 0.5f32
+    let y0 = num.hi((h - ph) * 0.5f32, 12.0f32)
+    let x1 = if below {
+        x0
+    } else {
+        num.hi(24.0f32, w * 0.04f32)
+    }
+    let y1 = if below {
+        14.0f32
+    } else {
+        y0
+    }
+    let x = float.round(num.lerp(x0, x1, open))
+    let y = float.round(num.lerp(y0, y1, open))
+    if below {
+        Pen(
+            x: x,
+            y: y,
+            w: pw,
+            h: ph,
+            row: row,
+            gate_x: x + pw * 0.5f32,
+            gate_y: y + ph,
+            gate_half: 84.0f32,
+            below: true,
+        )
+    } else {
+        let gy = num.clamp(h * 0.75f32, y + 90.0f32, y + ph - 84.0f32)
+        Pen(
+            x: x,
+            y: y,
+            w: pw,
+            h: ph,
+            row: row,
+            gate_x: x + pw,
+            gate_y: gy,
+            gate_half: 64.0f32,
+            below: false,
+        )
+    }
+}
+
+// Where a critter's feet are when it is home.
+pub fn slot(pen: Pen, kind: u64) -> (f32, f32) noalloc {
+    let (w, h) = size(kind)
+    let x = pen.x + pen.w - 18.0f32 - w * 0.5f32
+    if kind == OK {
+        (x, pen.y + pen.h - FOOT * 0.5f32 + h * 0.5f32)
+    } else {
+        (x, pen.y + TITLE + pen.row * (num.of_u64(kind) + 0.5f32) + h * 0.5f32)
+    }
+}
+
+pub fn field_new(w: f32, h: f32) -> Field {
+    let pen = pen_at(w, h, 0.0f32)
+    let mut critters: List[Critter] = list.with_capacity(COUNT)
+    for k in 0 .. COUNT {
+        let (cw, ch) = size(k)
+        let (x, y) = slot(pen, k)
+        list.push(
+            mut critters,
+            Critter(
+                mode: Home,
+                x: x,
+                y: y,
+                vx: 0.0f32,
+                vy: 0.0f32,
+                w: cw,
+                h: ch,
+                left: true,
+                gait: 0.0f32,
+                scare: 0.0f32,
+                lift: 0.0f32,
+                rise: 0.0f32,
+                t: 9.0f32,
+                from_x: x,
+                from_y: y,
+                to_x: x,
+                to_y: y,
+            ),
+        )
+    }
+    Field(
+        w: w,
+        h: h,
+        pen: pen,
+        top: h * 0.5f32,
+        critters: take critters,
+        dog: Dog(
+            x: w * 0.7f32,
+            y: h * 0.85f32,
+            vx: 0.0f32,
+            vy: 0.0f32,
+            left: true,
+            gait: 0.0f32,
+            to_x: w * 0.7f32,
+            to_y: h * 0.85f32,
+            barked: 99.0f32,
+            ran: 0.0f32,
+        ),
+        jumped: false,
+        balked: 99.0f32,
+        patience: 0.0f32,
+        t: 0.0f32,
+        events: list.new(),
+    )
+}
+
+// Fits the field to a new window or a pen on the move. What is home goes along.
+pub fn resize(mut f: Field, w: f32, h: f32, open: f32) {
+    let sx = w / f.w
+    let sy = h / f.h
+    f.w = w
+    f.h = h
+    f.pen = pen_at(w, h, open)
+    f.top = field_top(f.pen, w, h)
+    f.dog.x = f.dog.x * sx
+    f.dog.y = f.dog.y * sy
+    for i in 0 .. COUNT {
+        if f.critters[i].mode == Home {
+            let (x, y) = slot(f.pen, i)
+            f.critters[i].x = x
+            f.critters[i].y = y
+        } else {
+            f.critters[i].x = f.critters[i].x * sx
+            f.critters[i].y = f.critters[i].y * sy
+            f.critters[i].to_x = f.critters[i].to_x * sx
+            f.critters[i].to_y = f.critters[i].to_y * sy
+        }
+    }
+}
+
+// How far up the hill anyone goes.
+fn field_top(pen: Pen, w: f32, h: f32) -> f32 noalloc {
+    if pen.below {
+        pen.y + pen.h + 10.0f32
+    } else {
+        h - 0.42f32 * num.hi(w / land.PLATE_W, h / land.PLATE_H) * land.PLATE_H
+    }
+}
+
+pub fn left_edge(f: Field) -> f32 noalloc {
+    if f.pen.below {
+        0.0f32
+    } else {
+        f.pen.x + f.pen.w
+    }
+}
+
+pub fn out(f: Field) -> u64 noalloc {
+    let mut n = 0u64
+    for i in 0 .. COUNT {
+        if f.critters[i].mode != Home {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn point_dog(mut f: Field, x: f32, y: f32) noalloc {
+    let l = if f.pen.below {
+        14.0f32
+    } else {
+        left_edge(f) + 40.0f32
+    }
+    f.dog.to_x = num.clamp(x, l, f.w - 14.0f32)
+    f.dog.to_y = num.clamp(y + 12.0f32, f.top + 10.0f32, f.h - 8.0f32)
+}
+
+pub fn bark(mut f: Field) noalloc {
+    f.dog.barked = 0.0f32
+}
+
+// Sends one over the fence to somewhere on the hill.
+pub fn escape(mut f: Field, kind: u64, seed: u32) {
+    let pen = pen_at(f.w, f.h, 1.0f32)
+    let l = if pen.below {
+        0.0f32
+    } else {
+        pen.x + pen.w
+    }
+    let (cw, _) = size(kind)
+    let top = field_top(pen, f.w, f.h)
+    // Two ranks of four with some jitter, so nobody lands on anybody.
+    let place = (kind * 3 + int.widen(seed)) % 8
+    let u = (num.of_u64(place % 4) + 0.15f32 + 0.7f32 * num.pick(kind, seed)) / 4.0f32
+    let v = (num.of_u64(place / 4) + 0.1f32 + 0.8f32 * num.pick(kind, seed + 1)) / 2.0f32
+    let x = num.clamp(
+        num.lerp(l + (f.w - l) * 0.16f32, f.w, u),
+        l + cw * 0.5f32,
+        f.w - cw * 0.5f32 - 12.0f32,
+    )
+    let v = if pen.below {
+        (num.of_u64(place) + 0.5f32) / 8.0f32
+    } else {
+        v
+    }
+    let y = num.lerp(top + 66.0f32, f.h - 26.0f32, v)
+    leap(mut f.critters[kind], x, num.hi(y, top + 60.0f32))
+    list.push(mut f.events, Escaped(kind))
+}
+
+fn leap(mut c: Critter, x: f32, y: f32) noalloc {
+    c.mode = Leaping
+    c.t = 0.0f32
+    c.from_x = c.x
+    c.from_y = c.y
+    c.to_x = x
+    c.to_y = y
+    c.left = float.lt(x, c.x)
+    c.scare = 1.0f32
+}
+
+pub fn grab(mut f: Field, kind: u64) -> bool noalloc {
+    if f.critters[kind].mode != Loose {
+        return false
+    }
+    f.critters[kind].mode = Held
+    f.critters[kind].t = 0.0f32
+    true
+}
+
+pub fn carry(mut f: Field, kind: u64, dx: f32, dy: f32) noalloc {
+    if f.critters[kind].mode == Held {
+        f.critters[kind].x += dx
+        f.critters[kind].y += dy
+        f.critters[kind].vx = f.critters[kind].vx * 0.7f32 + dx * 12.0f32
+        f.critters[kind].vy = f.critters[kind].vy * 0.7f32 + dy * 12.0f32
+    }
+}
+
+// Lets go of one: over the pen it is home, anywhere else it runs.
+pub fn drop(mut f: Field, kind: u64) {
+    if f.critters[kind].mode != Held {
+        return
+    }
+    let p = f.pen
+    let c = f.critters[kind]
+    let inside = num.gt(c.x, p.x - 20.0f32)
+        && num.lt(c.x, p.x + p.w + 20.0f32)
+        && num.gt(c.y, p.y)
+        && num.lt(c.y, p.y + p.h + 30.0f32)
+    if inside {
+        enter(mut f, kind)
+    } else {
+        f.critters[kind].mode = Loose
+        f.critters[kind].t = 0.0f32
+        f.critters[kind].scare = 0.8f32
+    }
+}
+
+// Through the gate, unless it is the button and there are others to wait for.
+fn enter(mut f: Field, kind: u64) {
+    if kind == OK && out(f) > 1 {
+        if num.gt(f.balked, 1.5f32) {
+            list.push(mut f.events, Balked)
+        }
+        f.balked = 0.0f32
+        let (dx, dy) = if f.pen.below {
+            (90.0f32, 150.0f32)
+        } else {
+            (190.0f32, 20.0f32)
+        }
+        let x = num.clamp(f.pen.gate_x + dx, 60.0f32, f.w - 60.0f32)
+        let y = num.clamp(f.pen.gate_y + dy, f.top + 50.0f32, f.h - 20.0f32)
+        leap(mut f.critters[kind], x, y)
+        return
+    }
+    let (x, y) = slot(f.pen, kind)
+    leap(mut f.critters[kind], x, y)
+    f.critters[kind].mode = Entering
+}
+
+pub fn step(mut f: Field, w: Weather) {
+    f.t += STEP
+    f.balked += STEP
+    f.patience += STEP
+    step_dog(mut f)
+    for i in 0 .. COUNT {
+        f.critters[i].t += STEP
+        let mode = f.critters[i].mode
+        if mode == Loose {
+            roam(mut f, i, w)
+        } else if mode == Leaping {
+            fly(mut f.critters[i], 0.75f32, 96.0f32)
+            if num.gt(f.critters[i].t, 0.75f32) {
+                f.critters[i].mode = Loose
+                f.critters[i].t = 0.0f32
+                f.critters[i].lift = 0.0f32
+                f.critters[i].rise = 0.0f32
+                list.push(mut f.events, Landed(x: f.critters[i].x, y: f.critters[i].y))
+            }
+        } else if mode == Entering {
+            let (x, y) = slot(f.pen, i)
+            f.critters[i].to_x = x
+            f.critters[i].to_y = y
+            fly(mut f.critters[i], 0.5f32, 34.0f32)
+            if num.gt(f.critters[i].t, 0.5f32) {
+                f.critters[i].mode = Home
+                f.critters[i].t = 0.0f32
+                f.critters[i].lift = 0.0f32
+                f.critters[i].rise = 0.0f32
+                f.critters[i].vx = 0.0f32
+                f.critters[i].vy = 0.0f32
+                f.critters[i].scare = 0.0f32
+                f.critters[i].x = x
+                f.critters[i].y = y
+                list.push(mut f.events, Penned(i))
+            }
+        } else if mode == Held {
+            f.critters[i].gait += STEP * 16.0f32
+            f.critters[i].scare = 1.0f32
+        }
+    }
+}
+
+fn fly(mut c: Critter, long: f32, high: f32) noalloc {
+    let k = num.unit(c.t / long)
+    let e = k * k * (3.0f32 - 2.0f32 * k)
+    c.x = num.lerp(c.from_x, c.to_x, e)
+    c.y = num.lerp(c.from_y, c.to_y, e)
+    c.lift = high * 4.0f32 * k * (1.0f32 - k)
+    c.gait += STEP * 20.0f32
+}
+
+fn step_dog(mut f: Field) noalloc {
+    let dx = f.dog.to_x - f.dog.x
+    let dy = f.dog.to_y - f.dog.y
+    let far = num.hypot(dx, dy)
+    let speed = num.lo(far * 9.0f32, DOG_SPEED)
+    let (ux, uy) = if num.gt(far, 0.5f32) {
+        (dx / far * speed, dy / far * speed)
+    } else {
+        (0.0f32, 0.0f32)
+    }
+    let k = STEP * 16.0f32
+    f.dog.vx += (ux - f.dog.vx) * k
+    f.dog.vy += (uy - f.dog.vy) * k
+    f.dog.x += f.dog.vx * STEP
+    f.dog.y += f.dog.vy * STEP
+    if num.gt(float.abs(f.dog.vx), 24.0f32) {
+        f.dog.left = num.lt(f.dog.vx, 0.0f32)
+    }
+    let gone = num.hypot(f.dog.vx, f.dog.vy) * STEP
+    f.dog.ran += gone
+    f.dog.gait += gone / 9.0f32
+    f.dog.barked += STEP
+}
+
+pub fn dog_speed(f: Field) -> f32 noalloc {
+    num.hypot(f.dog.vx, f.dog.vy)
+}
+
+// How near the dog has to be to frighten anyone. A bark carries further, and at night they
+// let it closer.
+pub fn reach_of(f: Field, night: f32) -> f32 noalloc {
+    let small = num.clamp((f.w - left_edge(f)) / 740.0f32, 0.62f32, 1.0f32)
+    let loud = num.unit(1.0f32 - f.dog.barked / 0.5f32)
+    (FLEE * small + loud * 130.0f32) * (1.0f32 - night * 0.55f32)
+}
+
+fn roam(mut f: Field, i: u64, w: Weather) {
+    let mut c = f.critters[i]
+    let pen = f.pen
+    let mid = c.y - c.h * 0.5f32
+    let small = num.clamp((f.w - left_edge(f)) / 740.0f32, 0.62f32, 1.0f32)
+    let asleep = w.night * 0.55f32
+
+    // The dog. A bark frightens more, too.
+    let loud = num.unit(1.0f32 - f.dog.barked / 0.5f32)
+    let reach = reach_of(f, w.night)
+    let ax = c.x - f.dog.x
+    let ay = (mid - (f.dog.y - 14.0f32)) * 1.15f32
+    // Distance to the critter's side rather than its middle.
+    let near = num.hi(num.hypot(num.hi(float.abs(ax) - c.w * 0.35f32, 0.0f32), ay), 1.0f32)
+    let away = num.hi(num.hypot(ax, ay), 1.0f32)
+    let fear = num.unit(1.0f32 - near / reach)
+    let fright = num.unit(
+        fear * 1.6f32
+            + if num.lt(near, reach) {
+                loud * 0.6f32
+            } else {
+                0.0f32
+            },
+    )
+    c.scare = num.hi(fright, c.scare - STEP * 0.9f32)
+
+    // Which way the gate is, from in front of it.
+    let gx = pen.gate_x
+        + if pen.below {
+            0.0f32
+        } else {
+            c.w * 0.5f32
+        }
+    let gy = pen.gate_y
+        + if pen.below {
+            c.h
+        } else {
+            0.0f32
+        }
+    let to_gx = gx - c.x
+    let to_gy = gy -
+        if pen.below {
+            c.y
+        } else {
+            mid
+        }
+    let gate_far = num.hi(num.hypot(to_gx, to_gy), 1.0f32)
+
+    let mut dx = 0.0f32
+    let mut dy = 0.0f32
+    let pace = leg_pace(w.legs)
+    let run = WALK * pace * (1.0f32 - asleep) * num.lerp(0.75f32, 1.0f32, small)
+    if num.gt(fright, 0.0f32) {
+        // Away from the dog, and a little toward the gate: they know where they live.
+        let tame = 0.5f32 + 0.8f32 * num.smooth(40.0f32, 120.0f32, f.patience)
+        let mut hx = ax / away + tame * to_gx / gate_far
+        let mut hy = ay / away + tame * to_gy / gate_far
+        let n = num.hi(num.hypot(hx, hy), 0.2f32)
+        hx = hx / n
+        hy = hy / n
+        let v = run * (0.45f32 + 0.75f32 * fright)
+        dx = hx * v
+        dy = hy * v
+        // Close to the gate it is the obvious way out.
+        let pull = num.unit(1.0f32 - gate_far / 190.0f32)
+        dx += to_gx / gate_far * run * 0.7f32 * pull
+        dy += to_gy / gate_far * run * 0.7f32 * pull
+        // Nobody can get round behind one in a corner, so it does not stay there.
+        dx -= run * 0.9f32 * num.unit((c.x + c.w * 0.5f32 - f.w + 80.0f32) / 80.0f32)
+        dy -= run * 0.7f32 * num.unit((c.y - f.h + 56.0f32) / 56.0f32)
+    } else if num.gt(num.noise(f.t * 0.35f32 + num.of_u64(i) * 17.0f32, 0.5f32, 91), 0.52f32) {
+        let turn = num.noise(f.t * 0.23f32, num.of_u64(i) * 9.0f32 + 0.5f32, 92) * 12.566f32
+        dx = num.cos(turn) * 26.0f32 * pace * (1.0f32 - w.night)
+        dy = num.sin(turn) * 16.0f32 * pace * (1.0f32 - w.night)
+    }
+
+    // Room for each other, and company when frightened.
+    for j in 0 .. COUNT {
+        if j == i || f.critters[j].mode != Loose {
+            continue
+        }
+        let o = f.critters[j]
+        let ox = c.x - o.x
+        let oy = c.y - o.y
+        let over_x = (c.w + o.w) * 0.5f32 + 8.0f32 - float.abs(ox)
+        let over_y = (c.h + o.h) * 0.5f32 + 8.0f32 - float.abs(oy)
+        if num.gt(over_x, 0.0f32) && num.gt(over_y, 0.0f32) {
+            if num.lt(over_y, over_x) {
+                dy += if num.lt(oy, 0.0f32) {
+                    -110.0f32
+                } else {
+                    110.0f32
+                }
+            } else {
+                dx += if num.lt(ox, 0.0f32) {
+                    -110.0f32
+                } else {
+                    110.0f32
+                }
+            }
+        } else if num.gt(fright, 0.1f32) {
+            let apart = num.hi(num.hypot(ox, oy), 1.0f32)
+            if num.lt(apart, 260.0f32) {
+                dx -= ox / apart * 18.0f32
+                dy -= oy / apart * 18.0f32
+            }
+        }
+    }
+
+    // The wind pushes, and more with nothing to hold on with.
+    let grip = if w.gravity {
+        1.0f32
+    } else {
+        2.4f32
+    }
+    dx += w.wind * 3.2f32 * grip * (0.6f32 + 0.8f32 * num.noise(f.t * 0.7f32, 0.5f32, 93))
+
+    // The window's edges give a little.
+    let l = left_edge(f) + c.w * 0.5f32
+    let r = f.w - c.w * 0.5f32 - 6.0f32
+    let ahead = pen.below && num.lt(float.abs(c.x - pen.gate_x), pen.gate_half)
+    let top = f.top
+        + if ahead {
+            0.0f32
+        } else {
+            40.0f32
+        }
+    let low = f.h - 14.0f32
+    dx += num.hi(30.0f32 - (r - c.x), 0.0f32) * -7.0f32
+    if pen.below {
+        dx += num.hi(30.0f32 - (c.x - l), 0.0f32) * 7.0f32
+    }
+    if !ahead {
+        dy += num.hi(26.0f32 - (c.y - top), 0.0f32) * 7.0f32
+    }
+    dy += num.hi(20.0f32 - (low - c.y), 0.0f32) * -7.0f32
+
+    let grab_on = if w.gravity {
+        7.0f32
+    } else {
+        2.2f32
+    }
+    c.vx += (dx - c.vx) * STEP * grab_on
+    c.vy += (dy - c.vy) * STEP * grab_on
+    c.x += c.vx * STEP
+    c.y += c.vy * STEP
+    let going = num.hypot(c.vx, c.vy)
+    c.gait += going * STEP / 5.2f32
+    if num.gt(float.abs(c.vx), 14.0f32) {
+        c.left = num.lt(c.vx, 0.0f32)
+    }
+
+    // Down here things fall.
+    if w.gravity {
+        if num.gt(c.lift, 0.0f32) || num.gt(c.rise, 0.0f32) {
+            c.rise -= 900.0f32 * STEP
+            c.lift += c.rise * STEP
+            if !num.gt(c.lift, 0.0f32) {
+                let hit = c.rise
+                c.lift = 0.0f32
+                c.rise = if num.lt(hit, -160.0f32) {
+                    hit * -0.32f32
+                } else {
+                    0.0f32
+                }
+                if num.lt(hit, -160.0f32) {
+                    list.push(mut f.events, Landed(x: c.x, y: c.y))
+                }
+            }
+        }
+    } else {
+        let want = 46.0f32 + 26.0f32 * num.sin(f.t * 1.1f32 + num.of_u64(i) * 1.7f32)
+        c.rise += ((want - c.lift) * 2.0f32 - c.rise * 1.6f32) * STEP
+        c.lift += c.rise * STEP
+        c.gait += STEP * 3.0f32
+    }
+
+    // The gate.
+    let edge = if pen.below {
+        c.y - c.h - pen.gate_y
+    } else {
+        c.x - c.w * 0.5f32 - pen.gate_x
+    }
+    let off = if pen.below {
+        float.abs(c.x - pen.gate_x)
+    } else {
+        float.abs(c.y - c.h * 0.5f32 - pen.gate_y)
+    }
+    let through = num.lt(edge, 26.0f32) && num.lt(off, pen.gate_half) && num.gt(c.t, 0.4f32)
+
+    c.x = num.clamp(c.x, l, r)
+    c.y = num.clamp(c.y, top, low)
+    f.critters[i] = c
+    if through && num.gt(c.scare, 0.02f32) {
+        enter(mut f, i)
+    }
+}
+
+fn leg_pace(legs: u32) -> f32 noalloc {
+    if legs == 0 {
+        0.42f32
+    } else {
+        0.7f32 + 0.075f32 * num.of_u32(legs)
+    }
+}

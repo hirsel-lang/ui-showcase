@@ -1,0 +1,87 @@
+// Good Fences in an AppKit window, drawn with Metal.
+
+fn read(dir: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    let _ = std.file.read(dir, mut raw, path)
+    raw
+}
+
+fn seconds(clock: Clock) -> f64 {
+    let ns: f64 = float.from_int(host.mono_ns(clock))
+    ns / 1000000000.0
+}
+
+pub fn main(
+    win_cap: Foreign[ui_host_darwin.host.DarwinWin],
+    gpu_cap: Foreign[ui_host_darwin.host.DarwinGpu],
+    clock: Clock,
+    err: Stderr,
+    fonts: Dir,
+) -> Result[(), ui_host_darwin.host.HostError] waits {
+    let regular = read(fonts, "Geist-Regular.ttf")
+    let semi = read(fonts, "Geist-SemiBold.ttf")
+    let black = read(fonts, "Geist-Black.ttf")
+    if list.len(regular) == 0 {
+        let _ = stderr.write(
+            err,
+            "Run this from the top of the repository: it reads assets/fonts.\n",
+        )
+    }
+    // With no compiled shaders the host compiles its own copy of them.
+    let no_metallib: Bytes = list.new()
+    let mut win = ui_host_darwin.host.open_window(
+        win_cap,
+        gpu_cap,
+        good_fences.app.TITLE,
+        good_fences.num.whole(good_fences.app.W),
+        good_fences.num.whole(good_fences.app.H),
+        no_metallib,
+    )?
+    let mut sess: ui_core.app.AppSession[
+        good_fences.play.Msg,
+    ] = ui_core.app.session_new(
+        good_fences.app.W,
+        good_fences.app.H,
+        ui_host_darwin.host.scale_factor(win),
+    )
+    let mut st = good_fences.app.open(mut sess.root, take regular, take semi, take black)
+    st.dials.drawn_by = "Metal"
+    let mut moving = true
+    let mut ticking = true
+    ui_host_darwin.host.set_frame_ticks(win, true)
+    while !ui_host_darwin.host.should_close(win) {
+        let wait = ui_core.app.wait_ms(sess, moving, false)
+        let (_, take sigs) = ui_host_darwin.host.pump_app(mut win, mut sess.root, wait)
+        let began = host.mono_ns(clock)
+        ui_core.root.tick(mut sess.root, seconds(clock))
+        let mut touched = moving
+        for take s in take sigs {
+            match good_fences.play.on_signal(mut st, mut sess.root, take s) {
+                None => {
+                    touched = true
+                },
+                Some(other) => {
+                    ui_host_darwin.host.handle_host_signal(mut win, mut sess.root, other)
+                },
+            }
+        }
+        moving = good_fences.app.turn(mut st, mut sess.root, touched)
+        let spent = host.mono_ns(clock) - began
+        if ui_core.root.wants_frame(sess.root) {
+            ui_host_darwin.host.present_root(
+                mut win,
+                mut sess.root,
+                good_fences.scene.backdrop(st),
+            )?
+            good_fences.dials.shown(mut st.dials, sess.root, host.mono_ns(clock), spent)
+        }
+        // The display's own ticks, only while something moves.
+        let want = moving || ui_core.root.in_motion(sess.root)
+        if want != ticking {
+            ticking = want
+            ui_host_darwin.host.set_frame_ticks(win, want)
+        }
+    }
+    ui_host_darwin.host.close_window(take win)
+    Ok(())
+}

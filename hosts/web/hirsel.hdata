@@ -1,0 +1,31 @@
+pkg_v1.Package(
+    name: "local/web",
+    version: "0.1.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("web.hirsel", "web"),
+    ],
+    compute_state: Some("web.Page"),
+    compute_exports: Some([
+        "web.open",
+        "web.drawn_with",
+        "web.stage_font_chunk",
+        "web.commit_font",
+        "web.step",
+        "web.spent",
+    ]),
+    compute: Some(Compute(
+        memory_pages: 4096,
+        stack_bytes: 1048576,
+        cleanup_bytes: 32768,
+        wire_bytes: 16777216,
+    )),
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("ui_core", Path(package: "local/ui_core", major: 0, path: "../../vendor/ui/ui_core", authority: [])),
+        ("ui_text", Path(package: "local/ui_text", major: 0, path: "../../vendor/ui/ui_text", authority: [])),
+        ("ui_host_web", Path(package: "local/ui_host_web", major: 0, path: "../../vendor/ui/ui_host_web", authority: [])),
+        ("good_fences", Path(package: "local/good_fences", major: 0, path: "../../app", authority: [])),
+    ],
+)

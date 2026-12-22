@@ -1,0 +1,75 @@
+// Good Fences in a Wayland window, drawn with Vulkan.
+
+fn read(dir: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    let _ = std.file.read(dir, mut raw, path)
+    raw
+}
+
+pub fn main(
+    win_cap: Foreign[ui_host_linux.host.LinuxWin],
+    gpu_cap: Foreign[ui_host_linux.host.LinuxGpu],
+    clock: Clock,
+    err: Stderr,
+    fonts: Dir,
+    shaders: Dir,
+) -> Result[(), ui_host_linux.host.HostError] waits {
+    let regular = read(fonts, "Geist-Regular.ttf")
+    let semi = read(fonts, "Geist-SemiBold.ttf")
+    let black = read(fonts, "Geist-Black.ttf")
+    let vert = read(shaders, "uber.vert.spv")
+    let frag = read(shaders, "uber.frag.spv")
+    if list.len(regular) == 0 || list.len(vert) == 0 {
+        let _ = stderr.write(
+            err,
+            "Run this from the top of the repository: it reads assets/fonts and vendor/ui/shaders.\n",
+        )
+    }
+    let mut win = ui_host_linux.host.open_window(
+        win_cap,
+        gpu_cap,
+        good_fences.app.TITLE,
+        good_fences.num.whole(good_fences.app.W),
+        good_fences.num.whole(good_fences.app.H),
+        vert,
+        frag,
+    )?
+    let mut sess: ui_core.app.AppSession[
+        good_fences.play.Msg,
+    ] = ui_core.app.session_new(
+        good_fences.app.W,
+        good_fences.app.H,
+        ui_host_linux.host.scale_factor(win),
+    )
+    let mut st = good_fences.app.open(mut sess.root, take regular, take semi, take black)
+    st.dials.drawn_by = "Vulkan"
+    let mut moving = true
+    while !ui_host_linux.host.should_close(win) {
+        let wait = ui_core.app.wait_ms(sess, moving, false)
+        ui_host_linux.host.pump_into_root(mut win, mut sess.root, clock, wait)
+        let began = host.mono_ns(clock)
+        let mut touched = moving
+        let sigs = ui_core.root.drain_signals(mut sess.root)
+        for take s in take sigs {
+            match good_fences.play.on_signal(mut st, mut sess.root, take s) {
+                None => {
+                    touched = true
+                },
+                Some(other) => {
+                    ui_host_linux.host.handle_host_signal(mut win, mut sess.root, other)
+                },
+            }
+        }
+        moving = good_fences.app.turn(mut st, mut sess.root, touched)
+        let spent = host.mono_ns(clock) - began
+        if ui_host_linux.host.present_root(
+            mut win,
+            mut sess.root,
+            good_fences.scene.backdrop(st),
+        )? {
+            good_fences.dials.shown(mut st.dials, sess.root, host.mono_ns(clock), spent)
+        }
+    }
+    ui_host_linux.host.close_window(take win)
+    Ok(())
+}
