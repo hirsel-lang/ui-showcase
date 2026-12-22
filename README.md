@@ -57,7 +57,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a `hirsel` compiler built from Hirsel's `main`. `1178e170b53a` is known to work. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a recent `hirsel` compiler. The published seed `bootstrap-f4c046c5` is known to work on Linux and macOS, and so is Hirsel's `main` at `1178e170b53a` on Linux. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 
@@ -84,7 +84,7 @@ Open http://localhost:8080. A phone gets one window; everything else is the same
 hirsel build hosts/macos --release -o dist/good-fences && ./dist/good-fences
 ```
 
-`6f05002f661c` is known to work here, on macOS 27.3 in a virtual machine. The window opens and stays up, and Metal draws the same pictures as the reference renderer. Nobody has tried the pointer, the keyboard or the sounds on a Mac yet. If `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor . --output store` on Linux, copy `store` over and add `--frozen --package-store store`. The [state of each target](https://github.com/hirsel-lang/ui/blob/main/README.md#commands) is in Hirsel UI's README.
+Tried on macOS 27.3 in a virtual machine. The window opens and stays up, and Metal draws the same pictures as the reference renderer. Nobody has tried the pointer, the keyboard or the sounds on a Mac yet. If an older `hirsel` stops with "Overflow" while it fetches Hirsel UI, run `hirsel vendor . --output store` on Linux, copy `store` over and add `--frozen --package-store store`. The [state of each target](https://github.com/hirsel-lang/ui/blob/main/README.md#commands) is in Hirsel UI's README.
 
 ## Check it
 
