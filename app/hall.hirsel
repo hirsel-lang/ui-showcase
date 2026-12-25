@@ -211,7 +211,7 @@ pub fn pass(mut st: play.State, mut rr: ui_core.root.RenderRoot[play.Msg], gone:
         }
     }
     let mut keys = ui_core.root.focused_by_keyboard(rr)
-    if let Some(mut p) = st.passage {
+    if let Some(take mut p) = copy st.passage {
         // What was in focus goes as soon as this starts, so it has to be asked now.
         if float.eq(p.t, 0.0f32) {
             p.keys = keys
