@@ -217,14 +217,18 @@ fn left(b: Inbox) -> u64 noalloc {
 
 // The message in row `i` of all, the newest first.
 pub fn id_at(b: Inbox, i: u64) -> u32 noalloc {
-    let n: u32 = int.narrow(i)
-    let mut id = mail.TOTAL - 1 - n
-    for g in b.gone {
-        if g >= id && id > 0 {
-            id -= 1
+    let id: u64 = int.widen(mail.TOTAL) - 1 - i
+    let mut lo = 0u64
+    let mut hi = std.order.min(list.len(b.gone), id)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if int.widen(b.gone[mid]) >= id - mid {
+            lo = mid + 1
+        } else {
+            hi = mid
         }
     }
-    id
+    int.narrow(id - lo)
 }
 
 pub fn scroll_most(b: Inbox, f: Frame) -> f32 noalloc {
@@ -353,30 +357,33 @@ pub fn update(mut b: Inbox, msg: Msg) {
     }
 }
 
+fn newer(gone: u32, id: u32) -> bool noalloc {
+    gone > id
+}
+
 fn open(mut b: Inbox, id: u32) {
-    let f = frame(b.vw, b.vh)
-    for i in 0 .. f.rows + 1 {
-        let at = down(b.scroll / f.row) + i
-        if at < left(b) && id_at(b, at) == id {
-            let y = num.of_u64(at) * f.row - b.scroll
-            if !b.still {
-                list.push(
-                    mut b.leaving,
-                    Leaving(id: id, x: f.x, y: f.y + terms.TITLE + y, t: 0.0f32),
-                )
-            }
-            let mut k = 0u64
-            while k < list.len(b.gone) && b.gone[k] > id {
-                k += 1
-            }
-            list.insert(mut b.gone, k, id)
-            b.read += 1
-            b.note = Showing
-            b.scroll = num.lo(b.scroll, scroll_most(b, f))
-            list.push(mut b.heard, Rustle(0.5f32))
-            return
-        }
+    if id >= mail.TOTAL {
+        return
     }
+    let k = std.list.partition_point(b.gone, id, newer)
+    if k < list.len(b.gone) && b.gone[k] == id {
+        return
+    }
+    let f = frame(b.vw, b.vh)
+    let first = down(b.scroll / f.row)
+    let at: u64 = int.widen(mail.TOTAL - 1 - id) - k
+    if at < first || at > first + f.rows {
+        return
+    }
+    if !b.still {
+        let y = num.of_u64(at) * f.row - b.scroll
+        list.push(mut b.leaving, Leaving(id: id, x: f.x, y: f.y + terms.TITLE + y, t: 0.0f32))
+    }
+    list.insert(mut b.gone, k, id)
+    b.read += 1
+    b.note = Showing
+    b.scroll = num.lo(b.scroll, scroll_most(b, f))
+    list.push(mut b.heard, Rustle(0.5f32))
 }
 
 fn down(x: f32) -> u64 noalloc {
@@ -551,9 +558,11 @@ fn tick(mut b: Inbox, images: ui_core.image.ImageStore, dt: f32) {
         b.leaving[i].y -= 460.0f32 * t * dt
         b.leaving[i].x += 40.0f32 * num.sin(t * 5.0f32) * dt
     }
-    while list.len(b.leaving) > 0 && num.lt(b.leaving[0].y, -60.0f32) {
-        let _ = list.remove(mut b.leaving, 0)
+    let mut expired = 0u64
+    while expired < list.len(b.leaving) && num.lt(b.leaving[expired].y, -60.0f32) {
+        expired += 1
     }
+    std.list.drop_prefix(mut b.leaving, expired)
     match b.stage {
         Opening => {
             if num.gt(b.t, OPENING) || b.still {

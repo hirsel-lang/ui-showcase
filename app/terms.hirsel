@@ -1053,16 +1053,24 @@ fn tumble(mut t: Terms, dt: f32) -> bool {
             t.stirred = 0.0f32
             continue
         }
-        let mut at = list.len(order)
-        while at > 0 && num.lt(t.letters[order[at - 1]].y, l.y) {
-            at -= 1
-        }
-        list.insert(mut order, at, i)
+        list.push(mut order, i)
     }
     t.stirred += dt
     if list.len(order) == 0 || num.gt(t.stirred, 5.0f32) {
         return false
     }
+    list.sort_stable(
+        mut order,
+        fn(a: u64, b: u64) -> Order {
+            if num.gt(t.letters[a].y, t.letters[b].y) {
+                Less
+            } else if num.lt(t.letters[a].y, t.letters[b].y) {
+                Greater
+            } else {
+                Equal
+            }
+        },
+    )
     let size = size_of(t)
     let floor = t.doc_h - 3.0f32
     let cols: u64 = int.widen(num.whole(num.hi(t.w, COL * 4.0f32) / COL))

@@ -190,6 +190,28 @@ fn a_struck_clause_lets_go(fonts: Dir) waits {
     assert(p.st.terms.ed.text == good_fences.terms.COPY)
 }
 
+@test
+fn opening_mail_keeps_the_unread_rows_in_order() {
+    let mut b = good_fences.inbox.inbox_new()
+    b.vw = 390.0f32
+    b.vh = 844.0f32
+    let f = good_fences.inbox.frame(b.vw, b.vh)
+    good_fences.inbox.wheel(mut b, -2.5f32 * f.row)
+    let newest = good_fences.mail.TOTAL - 1
+    for offset in [1u32, 5u32, 2u32, 5u32, 3u32, 30u32] {
+        good_fences.inbox.update(mut b, Open(newest - offset))
+    }
+    assert(b.read == 3)
+    assert(good_fences.inbox.id_at(b, 1) == newest - 1)
+    assert(good_fences.inbox.id_at(b, 2) == newest - 4)
+    assert(good_fences.inbox.id_at(b, 3) == newest - 6)
+    good_fences.inbox.wheel(mut b, -good_fences.inbox.scroll_most(b, f))
+    good_fences.inbox.update(mut b, Open(0))
+    assert(b.read == 4)
+    let last: u64 = int.widen(newest) - b.read
+    assert(good_fences.inbox.id_at(b, last) == 1)
+}
+
 // Every message shown is somewhere: read, lying on the pile or on its way there.
 fn all_there(b: good_fences.inbox.Inbox) {
     let mut n = b.read + b.pile.settled
