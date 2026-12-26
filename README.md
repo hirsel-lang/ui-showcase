@@ -57,7 +57,7 @@ git clone https://github.com/hirsel-lang/ui-showcase.git
 cd ui-showcase
 ```
 
-You need a recent `hirsel` compiler. The published seed `bootstrap-f4c046c5` is known to work on Linux and macOS, and so is Hirsel's `main` at `1178e170b53a` on Linux. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
+You need a recent `hirsel` compiler. The published seed `bootstrap-f4c046c5` is known to work on Linux and macOS, and so is Hirsel's `main` at `c3eaffa50dc0` on Linux. The first command fetches Hirsel UI from GitHub, so you need access to it. Every command runs from the top of this repository, and so do the programs, which read their fonts from it.
 
 **Linux** (x86-64, Wayland, Vulkan 1.3)
 

@@ -11,10 +11,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_test",
                 major: 0,
-                root: "sha256:22d4b17e2d3cc50fd9cb01b96a6de9015f214da99e61ca0944e86eeb795f6696",
+                root: "sha256:09d14a23e8b583066065343dfb33a798dae407d09ac5cae6ecd8d4d2070d0640",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/ui",
-                    rev: "038af0654a71596e853ec1e3050e9be8987d2a58",
+                    rev: "5c5a8f32c36f0bd12c2f29c4ffc9e94ba28ed320",
                     dir: Some("ui_test"),
                 ),
                 authority: [],
@@ -25,7 +25,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_core",
                 major: 0,
-                root: "sha256:5ecf26ea5cf2f8a2a059aa61ea2985d69feee15fb58ca202e37d85468aa1fbad",
+                root: "sha256:1787ad44b5fb21921b3ee88ad9baadaf14d43225881d7232fbe02788f4c29e64",
                 locator: Store,
                 authority: [],
             ),
@@ -35,7 +35,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_text",
                 major: 0,
-                root: "sha256:cf809f5f2650f29961763dd28e3e27560dea8e4c87ecd362b9902ee308c6c2d7",
+                root: "sha256:e17a8d9ae661988f9e781d7153ce3309648eccb98d0ac9c118b7ae084aca9d08",
                 locator: Store,
                 authority: [],
             ),
@@ -49,7 +49,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/ui_edit",
                 major: 0,
-                root: "sha256:3e8c118e64ef039e454e8c8b1cef4f1b98793e67c140be53d9a2bade6f00e64a",
+                root: "sha256:4ed535471fe26044e3e9a9a31070ae6a5bd0b2e609a5c86e5f586f4708e52ca5",
                 locator: Store,
                 authority: [],
             ),
