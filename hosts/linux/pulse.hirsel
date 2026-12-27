@@ -166,7 +166,20 @@ fn flush(mut s: Speaker) -> bool waits {
                     Error(TimedOut) => {
                         break
                     },
-                    Error(_) => {
+                    Error(
+                        Denied
+                            | Refused
+                            | Unreachable
+                            | InUse
+                            | Reset
+                            | Aborted
+                            | Other(..)
+                            | Tls(..)
+                            | BoundNotListening(..)
+                            | Oversize(..)
+                            | Exhausted
+                            | NoSpace,
+                    ) => {
                         fine = false
                     },
                 }
@@ -185,7 +198,20 @@ fn hear(mut s: Speaker) -> bool waits {
         Some(mut w) => match host.recv_bounded(mut w.read, mut s.heard, ROOM, soon(s.clock, 1)) {
             Ok(n) => n > 0,
             Error(TimedOut) => true,
-            Error(_) => false,
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => false,
         },
         None => false,
     }

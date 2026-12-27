@@ -370,7 +370,7 @@ pub fn dog_away(f: Field) -> bool noalloc {
 pub fn set_next(mut f: Field, next: Option[Yard]) {
     let (dx, dy) = match (f.next, next) {
         (Some(a), Some(b)) => (b.x - a.x, b.y - a.y),
-        _ => (0.0f32, 0.0f32),
+        (None | Some(..), None | Some(..)) => (0.0f32, 0.0f32),
     }
     f.next = next
     let shut = match next {

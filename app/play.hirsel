@@ -560,21 +560,19 @@ pub fn update(mut st: State, msg: Msg) {
         Visit(page) => {
             hall.visit(mut st, page)
         },
-        Terms(Copy) => {
-            let sheet = clone(st.terms)
-            send(mut st, Paper(take sheet), "Making a copy…")
-        },
-        Inbox(Picture) => {
+        Inbox(m) => if let Picture = m {
             let shot = clone(st.inbox.shot)
             if let Some(take of) = take shot {
                 send(mut st, Heap(take of), "Everyone hold still…")
             }
-        },
-        Inbox(m) => {
+        } else {
             st.sent = ""
             inbox.update(mut st.inbox, m)
         },
-        Terms(m) => {
+        Terms(m) => if let Copy = m {
+            let sheet = clone(st.terms)
+            send(mut st, Paper(take sheet), "Making a copy…")
+        } else {
             st.sent = ""
             terms.update(mut st.terms, m)
         },
@@ -629,15 +627,9 @@ pub fn on_signal(
     mut st: State,
     take sig: ui_core.root.RenderRootSignal[Msg],
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
-    let sig: ui_core.root.RenderRootSignal[Msg] = match take sig {
-        SigEscape => {
-            if st.page != Gallery && !st.next {
-                hall.visit(mut st, Gallery)
-                return None
-            }
-            SigEscape
-        },
-        take other => take other,
+    if let SigEscape = sig && st.page != Gallery && !st.next {
+        hall.visit(mut st, Gallery)
+        return None
     }
     match st.page {
         Gallery => {
@@ -651,15 +643,15 @@ pub fn on_signal(
         },
         Preferences => {},
     }
-    let hand: Hand = match take sig {
+    let hand: Hand = match sig {
         SigAction(m) => Did(m),
-        SigTextChanged(key, value: take value, ..) => {
+        SigTextChanged(key, value, ..) => {
             if key != KEY_NAME {
                 return None
             }
             st.typed_t = st.now
             st.shepherd = string.from(value)
-            Typed(take value)
+            Typed(clone(value))
         },
         SigPointerDrag(d) => if d.key == KEY_SUN {
             Sun(hour_at(st, d.x))
@@ -678,8 +670,31 @@ pub fn on_signal(
             }
             Arrow(key_code)
         },
-        take other => {
-            return Some(take other)
+        SigKeyAction(..)
+            | SigEscape
+            | SigRightClick(..)
+            | SigSetCursor(..)
+            | SigSetTitle(..)
+            | SigStartIme
+            | SigEndIme
+            | SigImeMoved(..)
+            | SigImeInput(..)
+            | SigClipboardStore(..)
+            | SigClipboardRequest
+            | SigSyncCompositorLayer(..)
+            | SigWindowDrag(..)
+            | SigDoubleClick(..)
+            | SigMiddleClick(..)
+            | SigNotifyPost(..)
+            | SigNotifyRemove(..)
+            | SigNotifyPermission(..)
+            | SigWindowActivate(..)
+            | SigNotifyClick(..)
+            | SigNotifyPermissionIs(..)
+            | SigDesktop(..)
+            | SigWheel(..)
+            | SigPaste(..) => {
+            return Some(take sig)
         },
     }
     if st.next {
@@ -694,20 +709,18 @@ fn on_hall(
     mut st: State,
     take sig: ui_core.root.RenderRootSignal[Msg],
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
-    match take sig {
-        SigAction(m) => {
-            update(mut st, m)
-            None
-        },
-        take other => Some(take other),
+    if let SigAction(m) = sig {
+        update(mut st, m)
+        return None
     }
+    Some(take sig)
 }
 
 fn on_terms(
     mut st: State,
     take sig: ui_core.root.RenderRootSignal[Msg],
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
-    match take sig {
+    match sig {
         SigAction(m) => {
             update(mut st, m)
         },
@@ -724,8 +737,8 @@ fn on_terms(
         SigWheel(turn) => {
             terms.wheel(mut st.terms, turn.dy)
         },
-        SigPaste(take s) => {
-            list.push(mut st.terms.inbox, Paste(take s))
+        SigPaste(s) => {
+            list.push(mut st.terms.inbox, Paste(clone(s)))
         },
         SigKey(codepoint, key_code, mods) => {
             if !st.terms.focused {
@@ -733,8 +746,30 @@ fn on_terms(
             }
             list.push(mut st.terms.inbox, Key(codepoint: codepoint, code: key_code, mods: mods))
         },
-        take other => {
-            return Some(take other)
+        SigKeyAction(..)
+            | SigEscape
+            | SigRightClick(..)
+            | SigSetCursor(..)
+            | SigSetTitle(..)
+            | SigStartIme
+            | SigEndIme
+            | SigImeMoved(..)
+            | SigImeInput(..)
+            | SigClipboardStore(..)
+            | SigClipboardRequest
+            | SigSyncCompositorLayer(..)
+            | SigWindowDrag(..)
+            | SigDoubleClick(..)
+            | SigMiddleClick(..)
+            | SigNotifyPost(..)
+            | SigNotifyRemove(..)
+            | SigNotifyPermission(..)
+            | SigWindowActivate(..)
+            | SigNotifyClick(..)
+            | SigNotifyPermissionIs(..)
+            | SigDesktop(..)
+            | SigTextChanged(..) => {
+            return Some(take sig)
         },
     }
     None
@@ -744,7 +779,7 @@ fn on_inbox(
     mut st: State,
     take sig: ui_core.root.RenderRootSignal[Msg],
 ) -> Option[ui_core.root.RenderRootSignal[Msg]] {
-    match take sig {
+    match sig {
         SigAction(m) => {
             update(mut st, m)
         },
@@ -765,8 +800,32 @@ fn on_inbox(
         SigWheel(turn) => {
             inbox.wheel(mut st.inbox, turn.dy)
         },
-        take other => {
-            return Some(take other)
+        SigKeyAction(..)
+            | SigEscape
+            | SigRightClick(..)
+            | SigSetCursor(..)
+            | SigSetTitle(..)
+            | SigStartIme
+            | SigEndIme
+            | SigImeMoved(..)
+            | SigImeInput(..)
+            | SigClipboardStore(..)
+            | SigClipboardRequest
+            | SigSyncCompositorLayer(..)
+            | SigWindowDrag(..)
+            | SigDoubleClick(..)
+            | SigMiddleClick(..)
+            | SigNotifyPost(..)
+            | SigNotifyRemove(..)
+            | SigNotifyPermission(..)
+            | SigWindowActivate(..)
+            | SigNotifyClick(..)
+            | SigNotifyPermissionIs(..)
+            | SigDesktop(..)
+            | SigTextChanged(..)
+            | SigKey(..)
+            | SigPaste(..) => {
+            return Some(take sig)
         },
     }
     None
@@ -778,15 +837,15 @@ pub fn told(mut st: State, take hand: Hand) {
         Some(y) => (y.x, y.y),
         None => return (),
     }
-    match take hand {
+    match hand {
         Moved(x, y) => {
             flock.point_dog(mut st.field, x + dx, y + dy)
         },
         Pull(key, x, y, dx: px, dy: py, k) => {
             act(mut st, Pull(key: key, x: x + dx, y: y + dy, dx: px, dy: py, k: k), true)
         },
-        take other => {
-            act(mut st, take other, true)
+        Did(..) | Typed(..) | Sun(..) | Let(..) | Arrow(..) => {
+            act(mut st, take hand, true)
         },
     }
 }
@@ -950,7 +1009,7 @@ pub fn hear(mut st: State, mut next: State) {
             Tell(take hand) => {
                 told(mut st, take hand)
             },
-            _ => {},
+            OpenNext(..) | ShutNext | Play(..) | Give(..) => {},
         }
     }
 }

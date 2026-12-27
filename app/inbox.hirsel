@@ -188,7 +188,7 @@ pub fn unread(b: Inbox) -> u64 noalloc {
         } else {
             0
         },
-        _ => int.widen(mail.TOTAL) - b.read,
+        Tidy | Opening | Pouring | Buried => int.widen(mail.TOTAL) - b.read,
     }
 }
 
@@ -207,7 +207,7 @@ pub fn shown(b: Inbox, f: Frame) -> u64 noalloc {
         Tidy => f.rows,
         Opening => int.widen(num.whole(f.list_h / row_now(b, f))),
         Pouring => std.order.max(int.widen(b.poured), int.widen(num.whole(f.list_h * 0.5f32))),
-        _ => int.widen(mail.TOTAL),
+        Buried | Lifting | Quiet | Answered => int.widen(mail.TOTAL),
     }
 }
 

@@ -1741,7 +1741,7 @@ pub fn boast(of: play.Sitter) -> (String, String) {
         Paper(t) => (
             match t.stamp {
                 Some(Stamp(amended: true, ..)) => "I agreed to the terms, as amended.",
-                _ => "I agreed to the terms. I did not read them.",
+                None | Some(..) => "I agreed to the terms. I did not read them.",
             },
             "terms.png",
         ),

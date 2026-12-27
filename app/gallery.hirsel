@@ -14,7 +14,7 @@ pub fn wall(page: play.Page) -> ui_core.geom.Color noalloc {
     match page {
         Terms => ui_core.geom.hex(VERMILION),
         Inbox => ui_core.geom.hex(NIGHT),
-        _ => ui_core.geom.hex(CREAM),
+        play.Gallery | play.Preferences => ui_core.geom.hex(CREAM),
     }
 }
 
@@ -54,7 +54,7 @@ fn line(st: play.State, page: play.Page) -> String {
                 "\(mail.thousands(n)) unread"
             }
         },
-        _ => {
+        play.Gallery | play.Preferences => {
             let n = flock.out(st.field)
             if st.phase == Office || st.phase == Closing || n == 0 {
                 "The controls would rather be sheep."
@@ -71,13 +71,14 @@ fn call(page: play.Page) -> String {
     match page {
         Terms => "Strike a clause →",
         Inbox => "Dig yourself out →",
-        _ => "Herd them home →",
+        play.Gallery | play.Preferences => "Herd them home →",
     }
 }
 
 // A picture of controls has nothing to press, type into or tab to.
 fn still_life(take v: Node) -> Node {
     match take v {
+        Empty => Empty,
         BoxNode(
             key: _,
             style: take rs,
@@ -132,7 +133,49 @@ fn still_life(take v: Node) -> Node {
             )
         },
         FocusableNode(child: take ch, ..) => still_life(box.unbox(take ch)),
-        take other => take other,
+        // Nothing in the rest answers a pointer or a key.
+        TextNode(
+            key,
+            content: take c,
+            style: take rs,
+        ) => TextNode(key, content: take c, style: take rs),
+        RichTextNode(
+            key,
+            spans: take sp,
+            style: take rs,
+        ) => RichTextNode(key, spans: take sp, style: take rs),
+        ImageNode(
+            key,
+            image_id,
+            style: take rs,
+            label: take lb,
+        ) => ImageNode(key, image_id, style: take rs, label: take lb),
+        IconNode(
+            key,
+            icon_id,
+            size,
+            style: take rs,
+            label: take lb,
+        ) => IconNode(key, icon_id, size, style: take rs, label: take lb),
+        ScrollNode(
+            key,
+            style: take rs,
+            scroll_x,
+            scroll_y,
+            label: take lb,
+            child: take ch,
+        ) => ScrollNode(key, style: take rs, scroll_x, scroll_y, label: take lb, child: take ch),
+        RegionNode(
+            key,
+            input: take i,
+            child: take ch,
+        ) => RegionNode(key, input: take i, child: take ch),
+        KeptNode(key) => KeptNode(key),
+        SurfaceNode(
+            key,
+            style: take rs,
+            content: take c,
+        ) => SurfaceNode(key, style: take rs, content: take c),
     }
 }
 

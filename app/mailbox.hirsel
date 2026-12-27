@@ -206,10 +206,13 @@ fn note_text(b: inbox.Inbox, f: inbox.Frame) -> String {
         } else {
             "Not before you’ve been shown them."
         },
-        _ => match b.stage {
+        inbox.Showing | inbox.All => match b.stage {
             Lifting | Quiet => "All read.",
             Answered => "",
-            _ => "Showing \(mail.thousands(inbox.shown(b, f))) of 100,000.",
+            inbox.Tidy
+                | inbox.Opening
+                | inbox.Pouring
+                | inbox.Buried => "Showing \(mail.thousands(inbox.shown(b, f))) of 100,000.",
         },
     }
 }
@@ -343,7 +346,7 @@ fn window(
             }
             lines
         },
-        _ => list.new(),
+        inbox.Buried | inbox.Lifting | inbox.Quiet | inbox.Answered => list.new(),
     }
     list.push(
         mut kids,

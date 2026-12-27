@@ -85,7 +85,10 @@ fn given(
                 say(out, take words)
                 keep(out_dir, name, png)?
             },
-            _ => {},
+            good_fences.play.OpenNext(..)
+                | good_fences.play.ShutNext
+                | good_fences.play.Tell(..)
+                | good_fences.play.Play(..) => {},
         }
     }
     Ok(())
